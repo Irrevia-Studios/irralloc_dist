@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "llvm_version": "23.1.6",
+  "rust_version": "1.100.1",
+  "llvm_release": "https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.6",
+  "llvm_archive": {
+    "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/LLVM-23.1.6-Linux-X64.tar.zst",
+    "digest": "sha256:59e14234f145927f982b50627e8bafaf2fca50151b7d973d6a0b40796ddcfe9a"
+  },
+  "rust_release": "https://static.rust-lang.org/dist/channel-rust-1.100.1.toml",
+  "rust_release_key": "108F66205EAEB0AAA8DD5E1C85AB96E6FA1BE5FE",
+  "llvm_tools": {
+    "clang": "1b281b7c46c55ec5ce743cc848d52b6652b65eae595650d302925c44a68e9797",
+    "clang++": "1b281b7c46c55ec5ce743cc848d52b6652b65eae595650d302925c44a68e9797",
+    "ld.lld": "5c275e61d9b5e53475b1b82f8aa99490dc4345cd788f08b9cdab6be819094216",
+    "llvm-ar": "faa101051d740e3faa3a07fc230082ad45c8c0506b47462ee27d9a88f620043c",
+    "llvm-nm": "6f9673db5ed217d74c65d1ea8104106575d0be66c27dbd64fee067e65716f43d",
+    "llvm-readelf": "dca453484f06756be6d55f00cc041d38c03b30a7834b37ced71dc3e34aef610d",
+    "llvm-objdump": "1da71feb05b247abec1827ab4a8b24867cd1903955e3b0b9f6044011004a041f",
+    "llvm-strip": "e0fdc4de3ac8e5617ed8de7b74b712d92e88030f2a5130b3cd87fd689bcf0ca6",
+    "clang-format": "6408ded8bff7b440acc743bcbec4e1a3a9605986cac69461a376823825765a54",
+    "opt": "c4279df388c6a9fcd371f211e25db74d55acbe3a4c5b66da98e485939902b4d6",
+    "llvm-link": "46a64883967429888d741d21445889b44f5e7b6105d4b810ec73aa0d1dfc4dee",
+    "llvm-dis": "818835cecc864dbefd590457163fee0d549843d41986fd1c99b0a3ffdcd33109",
+    "llvm-as": "916833070659166f2775934d27daf91ec694be423db002ec4fd71393a33824a4",
+    "llvm-modextract": "6c0a053fd06c18af0aae833dd11ba791524d2057d6c5875ad1ddde791947d3b0",
+    "llvm-bcanalyzer": "9ea1c4c0a8ae9bc7740fce52ba9fe69b32552fb15886e988e85e8ab460f16fe5",
+    "llvm-cat": "ca1b8e79729b01032a3cb87edf8e562b8854d5450b21c52115d95729401c6fde"
+  },
+  "rust_tools": {
+    "rustc": "4b5fa0c9e8728ad557ac46724cfeee63b8e5849dd3c3e93f9f21ff32967730df",
+    "cargo": "f5feea24962b670205ff7e8d9d465e4a2444f8e5b741beb063d3060d09c40f7f",
+    "rustfmt": "968fcc31a8b74d7305ef2414830a57a3741405631c8db99f40f9aadcfcf6b4b6",
+    "cargo-clippy": "749d4f4dfb15558d52d7d6741b48e2af5c71cb53505ae060b72b27c148d02228",
+    "clippy-driver": "36d53a4245f11f5d126d86e61348bf2caec72d251161025d66b28d272aec4c0d"
+  },
+  "rust_sources": {
+    "core/Cargo.toml": "f5a8a316d28c1f1f132ff65ec38abd6a55b8078703cf7b5f54058a18a074fc1d",
+    "core/src/lib.rs": "039dedbc647218a9268c647b7fe7a7d4ef1c10e3afa0c983ee50cfade0d63229",
+    "compiler-builtins/compiler-builtins/Cargo.toml": "d89e31fed70f2cad9c6e91b787bf4c0fb680c631196b2a7215c81745aaf7fb7e",
+    "compiler-builtins/compiler-builtins/build.rs": "f4d089d2d5446010b91493ccf993c13bc397f407021180340d6196f3a89eb485"
+  },
+  "scope": "Hashes identify the provisioned and verified official upstream releases. This profile does not validate the host or every dynamically loaded tool dependency."
+}

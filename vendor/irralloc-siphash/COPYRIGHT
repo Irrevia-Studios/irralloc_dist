@@ -1,0 +1,12 @@
+The borrowed SipHash source carries these upstream notices:
+
+Copyright 2012-2016 The Rust Project Developers.
+Copyright 2016-2026 Frank Denis.
+
+The implementation is adapted from src/common.rs and src/sip.rs in
+https://github.com/jedisct1/rust-siphash
+at e8130b79b7c8dfb9a0add4f0ec14b43c6b5d1fc8.
+
+COPYING, LICENSE-APACHE and LICENSE-MIT are preserved verbatim from that
+revision. Source-file notices are retained. UPSTREAM.md and UPSTREAM.json
+record the selected upstream code, source hashes and maintained changes.

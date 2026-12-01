@@ -1,0 +1,10 @@
+[package]
+name = "irralloc-loom"
+version = "0.1.0"
+edition = "2024"
+description = "Offline concurrency models for irralloc"
+license = "MIT"
+publish = false
+
+[dev-dependencies]
+loom = "=0.7.3"

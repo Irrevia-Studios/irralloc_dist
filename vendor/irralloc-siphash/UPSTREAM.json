@@ -1,0 +1,31 @@
+{
+  "repository": "https://github.com/jedisct1/rust-siphash.git",
+  "commit": "e8130b79b7c8dfb9a0add4f0ec14b43c6b5d1fc8",
+  "version": "1.0.4",
+  "selection": "Maintained limited one-shot 64-bit SipHash-2-4 adaptation; no subtree/history import",
+  "source_files": {
+    "src/common.rs": "7319d34054413c01a3740a1d349c487125c5ffc5a39cddf562702f3560e1525a",
+    "src/sip.rs": "47fd85a005dd3d34f4be31ec088d3084e1f7c93524f3e83247b8f9e4313f163f",
+    "src/tests.rs": "72a2c87ef10a622768f0eec0c0e01a6bea63eaaa03334b92c8a1f1bd9d485563",
+    "LICENSE-MIT": "f9c4c77baa3828004ee54b8a4f2db2e88ed44a6237a493965bf551fac0fcb62d",
+    "LICENSE-APACHE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "COPYING": "c962ee4d1d05ddc138b202b2540219ebc57893fcf97b364852094a9a94ce1365"
+  },
+  "changes": [
+    "Retain only SipHash-2-4 one-shot byte hashing, initialization, compression and finalization",
+    "Replace pointer loads and tail accesses with safe array/iterator decoding",
+    "Remove streaming, alternate variants, serde and std features",
+    "Avoid Copy/Clone keyed state; erase working words and state with upstream zeroize",
+    "Reformat the borrowed operation sequence; add no_std and forbid unsafe_code"
+  ],
+  "local_files": {
+    "AGENTS.md": "4089429907a4d97567c7eae0341ae9f059e10421852778cc6e8b40a6097afd95",
+    "COPYING": "c962ee4d1d05ddc138b202b2540219ebc57893fcf97b364852094a9a94ce1365",
+    "COPYRIGHT": "090826369bf526f11fc15f1bd634b95021165abc509cc2d703bdc5d778082b92",
+    "Cargo.toml": "e824c8ffabc06286459fcd9ce743c57178550531f17f86424097a863b22582f6",
+    "LICENSE-APACHE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "LICENSE-MIT": "f9c4c77baa3828004ee54b8a4f2db2e88ed44a6237a493965bf551fac0fcb62d",
+    "UPSTREAM.md": "596bd60805b37bca7cdc37017e37710ad72f3f216f0c381627111fe265eb6afd",
+    "src/lib.rs": "53ef394a05cb3c5a3d29058caab7791ddf05eb18b532866b38374005c63edf64"
+  }
+}

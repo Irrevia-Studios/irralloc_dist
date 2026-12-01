@@ -1,0 +1,78 @@
+name: Miri bookkeeping checks
+'on':
+  push:
+    branches:
+    - master
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_NET_OFFLINE: 'true'
+  CARGO_INCREMENTAL: '0'
+  CCACHE_DISABLE: '1'
+  SCCACHE_DISABLE: '1'
+  RUSTUP_AUTO_INSTALL: '0'
+  PIP_NO_CACHE_DIR: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  miri:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'Irrevia-Studios/irralloc_dist' && github.actor != 'dependabot[bot]'
+      && github.event.deleted == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: sh
+    steps:
+    - name: Check out trusted master push
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+        clean: true
+        submodules: false
+        lfs: false
+    - name: Prepare disposable runner core policy
+      run: |-
+        set -eu
+        sudo -n sysctl -w kernel.core_pattern=core
+        test "$(cat /proc/sys/kernel/core_pattern)" = core
+        df -h .
+    - name: Run fresh official container and complete suite
+      env:
+        CI_IMAGE: ubuntu:24.04@sha256:2198e4c65076e9cb0b3d695219df667c0e3b0072da64ca3c2648aca17dcecaf5
+      run: python3 .github/ci/container.py --model "$MIRI_MODEL" miri ubuntu "$CI_IMAGE"
+    - name: Summarize completed interpreter results
+      run: |-
+        python3 - <<'PYCODE'
+        import json, os
+        from pathlib import Path
+        report = json.loads(Path('builds/ci-miri/miri-results.json').read_text())
+        model = os.environ['MIRI_MODEL']
+        if not report['complete'] or report['full_traces'] is not False:
+            raise SystemExit('Incomplete interpreter report')
+        if {p['model'] for p in report['profiles']} != {model}:
+            raise SystemExit('Unexpected borrow-model coverage')
+        if not all(p['passed'] and p['seeds'] == 64 for p in report['profiles']):
+            raise SystemExit('Incomplete seed coverage')
+        if len(report['commands']) != 6 or not all(c['passed'] for c in report['commands']):
+            raise SystemExit('Missing or failed interpreter commands')
+        corpus = [c for c in report['commands'] if c['label'] == model + '-bookkeeping']
+        if len(corpus) != 1 or corpus[0]['observed_positive_completion_lines'] != 64:
+            raise SystemExit('Positive seed completion count differs')
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as stream:
+            stream.write(f'Miri {model}: 64 positive seeds, one positive trace, three expected-UB rejections.\n')
+        PYCODE
+    name: Miri (${{ matrix.model }})
+    strategy:
+      fail-fast: false
+      matrix:
+        model:
+        - stacked
+        - tree
+    env:
+      MIRI_MODEL: ${{ matrix.model }}

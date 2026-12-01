@@ -1,0 +1,237 @@
+{
+  "format": 1,
+  "development_mode": "Git subtrees with full history plus a maintained limited SipHash source snapshot",
+  "patch_ledger": "vendor/PATCHES.md",
+  "repositories": [
+    {
+      "path": "vendor/strength-reduce",
+      "repository": "https://github.com/ejmahler/strength_reduce.git",
+      "commit": "10c15455b0ed5e92446973609fa16265d58c8fff",
+      "crates": [
+        {
+          "name": "strength_reduce",
+          "version": "0.2.4",
+          "path": "vendor/strength-reduce"
+        }
+      ],
+      "import_commit": "b1af83c9bbe8e9eaeb144016d1321d1953f22e8b",
+      "patches": [
+        {
+          "commit": "b1af83c9bbe8e9eaeb144016d1321d1953f22e8b",
+          "files": [
+            "src/lib.rs",
+            "src/long_division.rs"
+          ],
+          "purpose": "Replace deprecated integer MAX paths and retain unused general division helpers as test-only code; runtime arithmetic unchanged"
+        }
+      ]
+    },
+    {
+      "path": "vendor/stream-ciphers",
+      "repository": "https://github.com/RustCrypto/stream-ciphers.git",
+      "commit": "6ed73d673f46fcc33fde29c861e232e5568e8c7c",
+      "crates": [
+        {
+          "name": "chacha20",
+          "version": "0.10.2",
+          "path": "vendor/stream-ciphers/chacha20"
+        }
+      ],
+      "patches": [
+        {
+          "commit": "fba3d85383743b440df92b9b56592ccf0e7c5978",
+          "files": [
+            "chacha20/Cargo.toml",
+            "chacha20/src/lib.rs"
+          ],
+          "purpose": "Require software backend and omit x86 cpufeatures dependency"
+        }
+      ],
+      "import_commit": "fba3d85383743b440df92b9b56592ccf0e7c5978"
+    },
+    {
+      "path": "vendor/rand-core",
+      "repository": "https://github.com/rust-random/rand_core.git",
+      "commit": "fdea405d8d400ea1bb43655abd607052004ae3c5",
+      "crates": [
+        {
+          "name": "rand_core",
+          "version": "0.10.1",
+          "path": "vendor/rand-core"
+        }
+      ],
+      "import_commit": "fdea405d8d400ea1bb43655abd607052004ae3c5"
+    },
+    {
+      "path": "vendor/cfg-if",
+      "repository": "https://github.com/rust-lang/cfg-if.git",
+      "commit": "14432a28e180ec717933714aed7828fc7ed2fd29",
+      "crates": [
+        {
+          "name": "cfg-if",
+          "version": "1.0.5",
+          "path": "vendor/cfg-if"
+        }
+      ],
+      "import_commit": "14432a28e180ec717933714aed7828fc7ed2fd29"
+    },
+    {
+      "path": "vendor/rustcrypto-utils",
+      "repository": "https://github.com/RustCrypto/utils.git",
+      "commit": "0feca06cf87e61567033a333feb79ecf3c427fea",
+      "crates": [
+        {
+          "name": "zeroize",
+          "version": "1.9.2",
+          "path": "vendor/rustcrypto-utils/zeroize"
+        },
+        {
+          "name": "inout",
+          "version": "0.2.6",
+          "path": "vendor/rustcrypto-utils/inout"
+        },
+        {
+          "name": "block-buffer",
+          "version": "0.12.1",
+          "path": "vendor/rustcrypto-utils/block-buffer"
+        },
+        {
+          "name": "ctutils",
+          "version": "0.4.8",
+          "path": "vendor/rustcrypto-utils/ctutils"
+        },
+        {
+          "name": "cmov",
+          "version": "0.5.4",
+          "path": "vendor/rustcrypto-utils/cmov"
+        }
+      ],
+      "import_commit": "0feca06cf87e61567033a333feb79ecf3c427fea"
+    },
+    {
+      "path": "vendor/aeads",
+      "repository": "https://github.com/RustCrypto/AEADs.git",
+      "commit": "1ad3316086100abe545d3233bf30065fa54d78f7",
+      "crates": [
+        {
+          "name": "chacha20poly1305",
+          "version": "0.11.0",
+          "path": "vendor/aeads/chacha20poly1305"
+        }
+      ],
+      "import_commit": "1ad3316086100abe545d3233bf30065fa54d78f7"
+    },
+    {
+      "path": "vendor/crypto-traits",
+      "repository": "https://github.com/RustCrypto/traits.git",
+      "commit": "6c1eab1e083dca513e2feda52a622ee9a3541262",
+      "crates": [
+        {
+          "name": "aead",
+          "version": "0.6.1",
+          "path": "vendor/crypto-traits/aead"
+        },
+        {
+          "name": "cipher",
+          "version": "0.5.2",
+          "path": "vendor/crypto-traits/cipher"
+        },
+        {
+          "name": "crypto-common",
+          "version": "0.2.2",
+          "path": "vendor/crypto-traits/crypto-common"
+        },
+        {
+          "name": "universal-hash",
+          "version": "0.6.1",
+          "path": "vendor/crypto-traits/universal-hash"
+        }
+      ],
+      "import_commit": "6c1eab1e083dca513e2feda52a622ee9a3541262"
+    },
+    {
+      "path": "vendor/universal-hashes",
+      "repository": "https://github.com/RustCrypto/universal-hashes.git",
+      "commit": "aa3e157dfc8ac72a796de3a78147151af698b6a7",
+      "crates": [
+        {
+          "name": "poly1305",
+          "version": "0.9.1",
+          "path": "vendor/universal-hashes/poly1305"
+        }
+      ],
+      "import_commit": "bb667654fdd8fbf0f1f79076ec3f96f24009105b",
+      "patches": [
+        {
+          "commit": "bb667654fdd8fbf0f1f79076ec3f96f24009105b",
+          "files": [
+            "poly1305/Cargo.toml",
+            "poly1305/src/lib.rs"
+          ],
+          "purpose": "Require upstream software backend and omit unused x86 dispatch dependency; cryptographic algorithm code unchanged"
+        }
+      ]
+    },
+    {
+      "path": "vendor/hybrid-array",
+      "repository": "https://github.com/RustCrypto/hybrid-array.git",
+      "commit": "c7b321c96c476b44d3a2441cef63e19fb9632e67",
+      "crates": [
+        {
+          "name": "hybrid-array",
+          "version": "0.4.15",
+          "path": "vendor/hybrid-array"
+        }
+      ],
+      "import_commit": "c7b321c96c476b44d3a2441cef63e19fb9632e67"
+    },
+    {
+      "path": "vendor/typenum",
+      "repository": "https://github.com/paholg/typenum.git",
+      "commit": "0b3a6dbac77f8a6abed2aeee450221133cde28e1",
+      "crates": [
+        {
+          "name": "typenum",
+          "version": "1.20.1",
+          "path": "vendor/typenum"
+        }
+      ],
+      "import_commit": "0b3a6dbac77f8a6abed2aeee450221133cde28e1"
+    }
+  ],
+  "policy": {
+    "chacha_backend": "soft",
+    "chacha_features": [
+      "cipher",
+      "rng",
+      "xchacha",
+      "zeroize"
+    ],
+    "unsafe_forbidden_crates": [
+      "chacha20",
+      "strength_reduce",
+      "rand_core",
+      "cfg_if",
+      "irralloc_siphash"
+    ],
+    "zeroize": "Upstream secret erasure enabled for ChaCha, AEAD, Poly1305 and cipher stream buffers; no alloc/std features",
+    "poly1305_backend": "soft",
+    "canary": "CONFIG_CANARY_BACKEND=siphash (default), chacha or xor; common 24-byte input and zero low byte"
+  },
+  "snapshots": [
+    {
+      "path": "vendor/irralloc-siphash",
+      "repository": "https://github.com/jedisct1/rust-siphash.git",
+      "commit": "e8130b79b7c8dfb9a0add4f0ec14b43c6b5d1fc8",
+      "mode": "Maintained limited source adaptation; no subtree import",
+      "upstream_record": "vendor/irralloc-siphash/UPSTREAM.json",
+      "crates": [
+        {
+          "name": "irralloc-siphash",
+          "version": "0.1.0",
+          "path": "vendor/irralloc-siphash"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+global:
+  malloc; calloc; realloc; reallocarray; free; free_sized; free_aligned_sized;
+  aligned_alloc; posix_memalign; memalign; valloc; pvalloc; malloc_usable_size;
+  malloc_object_size; malloc_object_size_fast; malloc_trim; malloc_info;
+  malloc_stats; mallinfo; mallinfo2; mallopt;
+  irralloc_malloc; irralloc_calloc; irralloc_realloc; irralloc_reallocarray;
+  irralloc_free; irralloc_free_sized; irralloc_free_aligned_sized;
+  irralloc_refcount_inc; irralloc_refcount_dec;
+  irralloc_set_compiler_managed; irralloc_set_zero_on_retire;
+  irralloc_suppress_interior_reference_warning;
+  irralloc_enable_privileged; irralloc_get_privileged_status;
+  irralloc_enable_privileged_with_flags; irralloc_privileged_flags;
+  irralloc_last_allocation_failure;
+  irralloc_rust_v1_process_descriptor;
+  irralloc_refcount_unsafe_allow; irralloc_refcount_unsafe_revoke;
+  irralloc_aligned_alloc; irralloc_valloc; irralloc_pvalloc;
+  irralloc_posix_memalign; irralloc_malloc_usable_size;
+  irralloc_malloc_object_size; irralloc_malloc_object_size_fast;
+  irralloc_malloc_trim; irralloc_malloc_info; irralloc_malloc_stats;
+  irralloc_mallinfo; irralloc_mallinfo2; irralloc_mallopt;
+  __typed_alloc_v1_*;
+  _Zn*; _Zdl*; _Zda*;
+local: *;
+};

@@ -1,0 +1,67 @@
+[package]
+name = "irralloc"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "irralloc_rust"
+crate-type = ["staticlib"]
+
+[dependencies]
+irralloc-siphash = { path = "vendor/irralloc-siphash" }
+chacha20poly1305 = { path = "vendor/aeads/chacha20poly1305", default-features = false, features = ["zeroize"] }
+# Unify secret-erasure features in the upstream MAC and stream wrapper.
+poly1305 = { path = "vendor/universal-hashes/poly1305", default-features = false, features = ["zeroize"] }
+cipher = { path = "vendor/crypto-traits/cipher", default-features = false, features = ["zeroize"] }
+strength_reduce = { path = "vendor/strength-reduce" }
+chacha20 = { path = "vendor/stream-ciphers/chacha20", default-features = false, features = ["rng", "zeroize"] }
+zeroize = { path = "vendor/rustcrypto-utils/zeroize", default-features = false }
+
+[patch.crates-io]
+aead = { path = "vendor/crypto-traits/aead" }
+cipher = { path = "vendor/crypto-traits/cipher" }
+crypto-common = { path = "vendor/crypto-traits/crypto-common" }
+universal-hash = { path = "vendor/crypto-traits/universal-hash" }
+chacha20 = { path = "vendor/stream-ciphers/chacha20" }
+poly1305 = { path = "vendor/universal-hashes/poly1305" }
+hybrid-array = { path = "vendor/hybrid-array" }
+typenum = { path = "vendor/typenum" }
+inout = { path = "vendor/rustcrypto-utils/inout" }
+block-buffer = { path = "vendor/rustcrypto-utils/block-buffer" }
+ctutils = { path = "vendor/rustcrypto-utils/ctutils" }
+cmov = { path = "vendor/rustcrypto-utils/cmov" }
+cfg-if = { path = "vendor/cfg-if" }
+rand_core = { path = "vendor/rand-core" }
+zeroize = { path = "vendor/rustcrypto-utils/zeroize" }
+
+[profile.release]
+panic = "abort"
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+overflow-checks = true
+debug = 0
+debug-assertions = false
+split-debuginfo = "off"
+strip = "debuginfo"
+incremental = false
+
+[profile.release.build-override]
+opt-level = 3
+debug = false
+codegen-units = 1
+overflow-checks = true
+
+[profile.dev]
+panic = "abort"
+overflow-checks = true
+
+# Every Clippy group is checked for owned code; restriction exceptions are
+# reasoned at the applicable source boundary, never applied to dependencies.
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+cargo = { level = "deny", priority = -1 }
+restriction = { level = "deny", priority = -1 }

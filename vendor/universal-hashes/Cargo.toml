@@ -1,0 +1,10 @@
+[workspace]
+resolver = "3"
+members = [
+    "ghash",
+    "poly1305",
+    "polyval"
+]
+
+[patch.crates-io]
+polyval = { path = "./polyval" }

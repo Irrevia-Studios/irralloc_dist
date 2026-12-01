@@ -1,0 +1,43 @@
+[package]
+name = "belt-dwp"
+version = "0.1.1"
+description = "Pure Rust implementation of the Belt-DWP authenticated encryption algorithm (STB 34.101.31-2020)"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+readme = "README.md"
+documentation = "https://docs.rs/belt-dwp"
+repository = "https://github.com/RustCrypto/AEADs/tree/master/belt-dwp"
+keywords = ["aead", "belt-dwp"]
+categories = ["cryptography", "no-std"]
+rust-version = "1.85"
+
+[dependencies]
+aead = { version = "0.6", default-features = false }
+belt-block = "0.2"
+belt-ctr = "0.2"
+ctutils = "0.4"
+universal-hash = "0.6"
+ghash = "0.6"
+
+# optional dependencies
+zeroize = { version = "1.8", default-features = false, optional = true }
+
+[dev-dependencies]
+aead = { version = "0.6", features = ["dev"], default-features = false }
+hex-literal = "1"
+
+[features]
+default = ["alloc", "getrandom"]
+alloc = ["aead/alloc"]
+arrayvec = ["aead/arrayvec"]
+bytes = ["aead/bytes"]
+getrandom = ["aead/getrandom"]
+rand_core = ["aead/rand_core"]
+reduced-round = []
+zeroize = ["dep:zeroize", "belt-ctr/zeroize", "ghash/zeroize"]
+
+[lints]
+workspace = true
+
+[package.metadata.docs.rs]
+all-features = true

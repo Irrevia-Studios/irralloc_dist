@@ -1,0 +1,45 @@
+#!/usr/bin/make -f
+
+include /usr/share/dpkg/architecture.mk
+
+export CARGO_NET_OFFLINE = true
+export CONFIG_NATIVE = false
+export CONFIG_RUST_UB_CHECKS = false
+export CONFIG_POLLY = true
+export IRRALLOC_CXX_STDLIB = libstdc++
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+	python3 packaging/official_toolchain.py --record builds/debian-toolchain.json
+
+override_dh_auto_build:
+	BUILD_DIR="$(CURDIR)/builds/debian" python3 packaging/official_toolchain.py -- python3 build.py
+
+override_dh_auto_test:
+	:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS) $(DEB_BUILD_PROFILES)))
+	python3 packaging/official_toolchain.py -- python3 packaging/check.py --build-dir "$(CURDIR)/builds/debian"
+endif
+
+override_dh_auto_install:
+	python3 packaging/install.py --build-dir "$(CURDIR)/builds/debian" \
+		--pkgdir "$(CURDIR)/debian/irralloc" --libdir "/usr/lib/$(DEB_HOST_MULTIARCH)" \
+		--licensedir /usr/share/doc/irralloc --system-licenses debian
+
+# The public preload DSO is unversioned; do not invent a versioned shlibs ABI.
+override_dh_makeshlibs:
+
+override_dh_strip:
+	dh_strip --no-automatic-dbgsym
+
+# Preserve the paths and bytes in installed-notices.json; compress the changelog.
+override_dh_compress:
+	dh_compress -X/irralloc/LICENSE -X/irralloc/third_party.md \
+		-X/irralloc/vendor/ -X/irralloc/docs/ -X/irralloc/rust/ \
+		-X/irralloc/system-reference/ -X/irralloc/installed-notices.json
+
+override_dh_auto_clean:
+	rm -rf -- "$(CURDIR)/builds/debian"
+	rm -f -- "$(CURDIR)/builds/debian-toolchain.json"

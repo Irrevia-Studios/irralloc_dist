@@ -1,0 +1,22 @@
+irralloc
+
+This package contains a production x86-64 Linux allocator built for the compiler
+baseline CPU with combined Rust/C/C++ full link-time optimization (LTO) and a fresh Rust layout seed.
+It requires 4096-byte runtime pages and the documented mapping/sealing interfaces.
+The detected gVisor compatibility path retains its narrower isolation contract.
+Memory protection keys are opportunistic by default. Control-flow Enforcement
+Technology instrumentation requires compatible hardware and execution policy.
+
+Opt in for an application at startup:
+
+    LD_PRELOAD=@LIBDIR@/libirralloc.so application
+
+Or link with pkg-config --cflags --libs irralloc using the supported Clang tools.
+Loading the library later through dlopen is unsupported. Allocations must return to their owning allocator.
+The package does not change the system preload configuration.
+
+Source, application interfaces, configuration and test guidance:
+https://github.com/Irrevia-Studios/irralloc_dist
+
+Third-party license texts and source pins are in @LICENSEDIR@.
+System libc/C++ runtimes are dependencies and are not bundled in this package.

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Rust Development"
+  short_description: "Implement and review Rust with explicit safety contracts"
+  default_prompt: "Use $rust-development to review this Rust change and verify its contracts."

@@ -1,0 +1,36 @@
+irralloc
+Source: https://github.com/Irrevia-Studios/irralloc_dist
+
+Project-owned source is distributed under the MIT license reproduced below.
+Active vendored crates select their MIT alternatives. Rebuilt compiler_builtins
+retains MIT AND (Apache-2.0 WITH LLVM-exception); core Unicode data retains
+Unicode-3.0. Individual upstream notices and license texts are preserved.
+
+The installed third_party.md and docs/DISTRIBUTION_LICENSES.md identify source,
+runtime and tool roles. Complete notices and source pins are installed in this
+directory, including rust/ and system-reference/. The full source package also
+retains the original license and copyright files throughout vendor/.
+
+Copyright © 2018-2026 GrapheneOS
+Copyright © 2024-2026 GlassROM.
+Copyright © 2024-2026 Aryan Rakesh Duggal.
+Copyright © 2025-2026 AAK Marketsphere Traders LLP.
+Copyright © 2026 Bavud Marketsphere Manufacturers Traders Private limited
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

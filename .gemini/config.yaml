@@ -1,0 +1,8 @@
+# Gemini Code Assist on GitHub:
+# https://docs.cloud.google.com/gemini/docs/code-review/customize-repo-review
+have_fun: false
+code_review:
+  pull_request_opened:
+    help: false
+    summary: false
+    code_review: false

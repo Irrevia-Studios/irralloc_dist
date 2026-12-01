@@ -1,0 +1,17 @@
+* text=auto eol=lf
+*.rs text eol=lf
+*.py text eol=lf
+*.c text eol=lf
+*.cpp text eol=lf
+*.h text eol=lf
+*.toml text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+# Preserve upstream bytes when importing complete dependency trees.
+vendor/** -text -eol
+vendor/** linguist-vendored
+verification/** linguist-generated
+verification/**/*.log -whitespace
+# Retain byte-exact upstream runtime notices, including generated HTML spacing.
+packaging/rust-notices/*.txt -text -eol
+packaging/rust-notices/*.html -text -eol -whitespace linguist-generated

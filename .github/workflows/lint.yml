@@ -1,0 +1,48 @@
+name: Clippy and formatting
+'on':
+  push:
+    branches:
+    - master
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_NET_OFFLINE: 'true'
+  CARGO_INCREMENTAL: '0'
+  CCACHE_DISABLE: '1'
+  SCCACHE_DISABLE: '1'
+  RUSTUP_AUTO_INSTALL: '0'
+  PIP_NO_CACHE_DIR: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  lint:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'Irrevia-Studios/irralloc_dist' && github.actor != 'dependabot[bot]'
+      && github.event.deleted == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: sh
+    steps:
+    - name: Check out trusted master push
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+        clean: true
+        submodules: false
+        lfs: false
+    - name: Prepare disposable runner core policy
+      run: |-
+        set -eu
+        sudo -n sysctl -w kernel.core_pattern=core
+        test "$(cat /proc/sys/kernel/core_pattern)" = core
+        df -h .
+    - name: Check Clippy, Rustfmt and clang-format in fresh official container
+      env:
+        CI_IMAGE: ubuntu:24.04@sha256:2198e4c65076e9cb0b3d695219df667c0e3b0072da64ca3c2648aca17dcecaf5
+      run: python3 .github/ci/container.py lint ubuntu "$CI_IMAGE"

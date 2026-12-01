@@ -1,0 +1,9 @@
+prefix=/usr
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: irralloc
+Description: Type-segregated allocator with C and C++ interfaces
+Version: 1.0.0
+Libs: -L${libdir} -lirralloc
+Cflags: -I${includedir}

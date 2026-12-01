@@ -1,0 +1,19 @@
+[package]
+name = "irralloc-allocator"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.100.1"
+description = "no_std GlobalAlloc adapter for the irralloc shared library"
+license = "MIT"
+repository = "https://github.com/Irrevia-Studios/irralloc_dist"
+links = "irralloc"
+publish = false
+
+[workspace]
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+cargo = { level = "deny", priority = -1 }
+restriction = { level = "deny", priority = -1 }
