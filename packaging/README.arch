@@ -1,22 +1,25 @@
 irralloc for Arch Linux
 
-This package contains a production x86-64 Linux allocator built for the compiler
-baseline CPU with combined Rust/C/C++ full link-time optimization (LTO) and a fresh Rust layout seed.
-It requires 4096-byte runtime pages and the documented mapping/sealing interfaces.
-The detected gVisor compatibility path retains its narrower isolation contract.
-Memory protection keys are opportunistic by default. Control-flow Enforcement
-Technology instrumentation requires compatible hardware and execution policy.
+This package installs the production allocator for x86-64 Linux, built for the
+compiler baseline CPU with combined Rust/C/C++ link-time optimization. The
+runtime needs 4096-byte pages, glibc 2.36 or later and the supported Linux
+mapping and sealing interfaces.
 
-Opt in for an application at startup:
+Load it at application startup:
 
     LD_PRELOAD=/usr/lib/libirralloc.so application
 
-Or link with pkg-config --cflags --libs irralloc. Loading the library later through dlopen is unsupported.
-Allocations must return to their owning allocator. The package does not change
-the system preload configuration or select an allocator for other applications.
+For build-time linking, obtain flags with pkg-config --cflags --libs irralloc.
+Use one allocator per address space and return allocations to their owner.
+The library requires startup loading. This package leaves the system preload
+configuration in the administrator's control.
 
-Source, application interfaces, configuration and test guidance:
+Memory protection keys are opportunistic. CET instrumentation requires
+compatible hardware and execution policy. The detected gVisor path has a
+narrower policy-isolation contract.
+
+Find the interfaces, build options and checks in the source repository:
 https://github.com/Irrevia-Studios/irralloc_dist
 
-Third-party license texts and source pins are in /usr/share/licenses/irralloc.
-System libc/C++ runtimes are dependencies and are not bundled in this package.
+Installed notices and source pins are in /usr/share/licenses/irralloc. The
+system supplies libc and the C++ runtime dependencies.

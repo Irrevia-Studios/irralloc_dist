@@ -121,7 +121,8 @@ pub fn guard_fallback() {
 #[repr(C)]
 #[allow(
     clippy::exhaustive_structs,
-    reason = "Fixed C status snapshot contains scalar counters only."
+    unnameable_types,
+    reason = "The fixed C status snapshot is exposed through include/irralloc.h."
 )]
 pub struct PrivilegedStatus {
     pub enabled: u64,

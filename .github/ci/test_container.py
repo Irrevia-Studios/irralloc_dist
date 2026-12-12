@@ -39,6 +39,13 @@ class Container(unittest.TestCase):
         miri = CI.container_command('miri', 'ubuntu', IMAGE, model='tree')
         self.assertIn('MIRI_MODEL=tree', miri)
 
+    def test_native_container_reserves_host_resources(self):
+        limits = {'--cpus=1.5', '--memory=6g', '--memory-swap=6g'}
+        self.assertLessEqual(limits, set(CI.container_command('native', 'ubuntu', IMAGE)))
+        for suite in set(CI.SUITES) - {'native'}:
+            with self.subTest(suite=suite):
+                self.assertTrue(limits.isdisjoint(CI.container_command(suite, 'ubuntu', IMAGE)))
+
     def test_unpinned_external_and_mismatched_images_are_rejected(self):
         for image in ['ubuntu:24.04', 'ghcr.io/example/image@sha256:' + 'a' * 64,
                       'fedora:44@sha256:' + 'a' * 64, IMAGE + '; unexpected']:
@@ -85,6 +92,31 @@ class Container(unittest.TestCase):
             (root / 'builds/ci-lint').mkdir(parents=True)
             with patch.object(CI, 'ROOT', root), self.assertRaisesRegex(SystemExit, 'must be fresh'):
                 CI.run_inside('lint')
+
+    def test_auxiliary_verification_suites_use_separate_outputs(self):
+        env = {'IRRALLOC_CI_RUST': '/verified/rust', 'IRRALLOC_LLVM_ROOT': '/verified/llvm'}
+        (asan, asan_env), = CI.suite_commands('asan', env)
+        self.assertEqual(asan[1:], ['tests/asan_check.py', '--rust-root', '/verified/rust',
+                                    '--llvm-root', '/verified/llvm', '--output', 'builds/ci-asan',
+                                    '--leak-check'])
+        self.assertEqual(asan_env, {})
+        (tsan, tsan_env), = CI.suite_commands('tsan', env)
+        self.assertEqual(tsan[1:], ['tests/tsan_check.py', '--rust-root', '/verified/rust',
+                                    '--llvm-root', '/verified/llvm', '--output', 'builds/ci-tsan'])
+        self.assertEqual(tsan_env, {})
+        (kani, kani_env), = CI.suite_commands('kani', env)
+        self.assertEqual(kani[1:], ['tests/kani_check.py', '--driver', 'kani-driver',
+                                    '--output', 'builds/ci-kani'])
+        self.assertEqual(kani_env['LD_LIBRARY_PATH'], '/verified/rust/lib:'
+                         '/verified/rust/lib/rustlib/x86_64-unknown-linux-gnu/lib')
+        (fetch, fetch_env), (test, test_env) = CI.suite_commands('loom', env)
+        self.assertEqual(fetch[1:], ['fetch', '--locked', '--manifest-path', 'tests/loom/Cargo.toml'])
+        self.assertEqual(fetch_env['CARGO_NET_OFFLINE'], 'false')
+        self.assertEqual(fetch_env['RUSTC_WRAPPER'], '')
+        self.assertEqual(test[1:], ['test', '--frozen', '--manifest-path',
+                                    'tests/loom/Cargo.toml', '--target-dir', 'builds/ci-loom'])
+        self.assertEqual(test_env['CARGO_NET_OFFLINE'], 'true')
+        self.assertEqual(test_env['RUSTC_WRAPPER'], '')
 
     def test_suite_failure_stops_later_profiles(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -5,6 +5,7 @@ import sys
 import json
 from pathlib import Path
 from hardening import host_rust_flags
+from rust_lint_policy import with_owned_rust_lints
 
 command = sys.argv[1:]
 if any(argument.startswith("@") for argument in command[1:]):
@@ -60,6 +61,7 @@ if crate in safe_crates or owned_build_script:
     command.append("--forbid=unsafe_code")
 elif crate in unsafe_owned_crates:
     command.append("--deny=unsafe_op_in_unsafe_fn")
+command = with_owned_rust_lints(command)
 if path := os.environ.get("IRRALLOC_RUST_INVOCATION_LOG"):
     with open(path, "a") as log:
         log.write(json.dumps(command) + "\n")

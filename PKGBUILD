@@ -1,7 +1,7 @@
 # Build from the complete source tree containing this file.
 pkgname=irralloc
-pkgver=1.0.0
-pkgrel=2
+pkgver=1.0.1
+pkgrel=1
 pkgdesc='Type-segregated allocator with native C and C++ interfaces'
 arch=('x86_64')
 url='https://github.com/Irrevia-Studios/irralloc_dist'

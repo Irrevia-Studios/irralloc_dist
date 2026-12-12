@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression checks for compiler archive decoding and container Git ownership."""
 import contextlib
+import hashlib
 import importlib.util
 import io
 import os
@@ -10,6 +11,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location('ci_toolchain', Path(__file__).with_name('toolchain.py'))
 TOOLCHAIN = importlib.util.module_from_spec(SPEC)
@@ -17,6 +19,45 @@ SPEC.loader.exec_module(TOOLCHAIN)
 
 
 class Bootstrap(unittest.TestCase):
+    def test_signature_downloads_require_matching_pins(self):
+        signature = b'detached signature bytes'
+        expected = hashlib.sha256(signature).hexdigest()
+
+        def fetch(command):
+            self.assertEqual(command[0], 'curl')
+            command[-1].write_bytes(signature)
+
+        cases = [
+            ('https://example.invalid/manifest.asc', 'renamed'),
+            ('https://example.invalid/manifest%2ESIG?download=1', 'renamed'),
+            ('https://example.invalid/download', 'manifest.sig'),
+        ]
+        for url, filename in cases:
+            with self.subTest(url=url, filename=filename), tempfile.TemporaryDirectory() as temporary:
+                path = Path(temporary) / filename
+                with patch.object(TOOLCHAIN, 'run', side_effect=fetch) as run:
+                    with self.assertRaisesRegex(SystemExit, 'Missing SHA-256 pin'):
+                        TOOLCHAIN.download(url, path)
+                    run.assert_not_called()
+                    with self.assertRaisesRegex(SystemExit, 'Checksum mismatch'):
+                        TOOLCHAIN.download(url, path, sha256='0' * 64)
+                    self.assertEqual(TOOLCHAIN.download(url, path, sha256=expected), path)
+
+    def test_manifest_signature_mismatch_stops_before_gpg(self):
+        def download(command):
+            self.assertEqual(command[0], 'curl')
+            command[-1].write_bytes(b'unexpected download')
+
+        for mode in ('stable', '--loom', '--kani', '--miri'):
+            arguments = [] if mode == 'stable' else [mode]
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                with (patch.object(sys, 'argv', ['toolchain.py', *arguments]),
+                      patch.dict(os.environ, RUNNER_TEMP=temporary),
+                      patch.object(TOOLCHAIN, 'run', side_effect=download) as run,
+                      self.assertRaisesRegex(SystemExit, r'Checksum mismatch: manifest\.toml\.asc')):
+                    TOOLCHAIN.main()
+                self.assertEqual(run.call_count, 2)
+
     def test_expired_release_status_cannot_authenticate_downloads(self):
         key = '108F66205EAEB0AAA8DD5E1C85AB96E6FA1BE5FE'
         valid = '[GNUPG:] VALIDSIG ' + key + ' 2026-11-14 1794614400 0 4 0 1 10 00\n'

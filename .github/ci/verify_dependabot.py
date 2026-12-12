@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify a same-repository Dependabot pull request without executing its code."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -10,6 +11,7 @@ REPOSITORY = 'Irrevia-Studios/irralloc'
 REPOSITORY_ID = 1412599718
 BOT_ID = 49699333
 GITHUB_KEY = '968479A1AFF927E37D1A566BB5690EEEBB952194'
+GITHUB_KEY_SHA256 = '6e8af687f60cf3f403151c8fb1b26e95e6f9e424ca60cc8f3787bd4466a3ef84'
 
 
 def require(condition, message):
@@ -92,6 +94,8 @@ def main():
         subprocess.run(['curl', '--fail', '--silent', '--show-error', '--location',
                         '--proto', '=https', '--proto-redir', '=https', '--max-time', '30',
                         'https://github.com/web-flow.gpg', '-o', str(key)], check=True)
+        require(hashlib.sha256(key.read_bytes()).hexdigest() == GITHUB_KEY_SHA256,
+                'GitHub web-flow key checksum mismatch')
         ring = root / 'trusted.gpg'
         subprocess.run(['gpg', '--homedir', str(root), '--batch', '--dearmor',
                         '--output', str(ring), str(key)], check=True, capture_output=True)

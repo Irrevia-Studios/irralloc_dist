@@ -1,15 +1,11 @@
-# Distribution source and license inventory
+# License inventory by shipped input
 
-The [third-party catalog](../third_party.md) lists the eighteen active local
-crates and their exact license files. This inventory adds the rebuilt Rust
-runtime, native header/startup inputs and source-only material. The inventory
-covers compiled inputs, including code that optimization may discard.
-The dynamically linked shared object (DSO) uses link-time optimization (LTO) to
-combine its Rust and native inputs. `no_std` denotes Rust runtime code that does
-not depend on the Rust standard library. The table's license expressions use
-`OR` for alternatives and `AND` for terms that apply together.
+Use the installed notice inventory to review a particular build. It identifies
+compiled inputs, including code discarded by link-time optimization, and the
+separate native runtime boundary. `OR` permits an alternative. `AND` keeps
+the listed obligations together.
 
-## Public library package
+## Native library package
 
 | Component | Declared terms and retained selection | Distribution record |
 | --- | --- | --- |
@@ -21,28 +17,26 @@ not depend on the Rust standard library. The table's license expressions use
 | GCC C++ headers and compiler-selected startup/runtime inputs | GPL-3.0-or-later WITH GCC-exception-3.1 | System license references, with the runtime exception preserved; shared implementations remain external |
 | glibc headers and startup inputs | LGPL-2.1-or-later, with individual notices and exceptions | Separate system boundary; no libc implementation source or shared library is bundled |
 
-`core_sysroot.py` compiles `core` and `compiler_builtins` directly from matching
-installed Rust sources. The pinned compiler_builtins manifest is version
-0.1.160. Its conjunctive declaration accounts for the Apache terms with the
-LLVM exception in the package metadata. The build uses the pure-Rust builtins
-path.
+[core_sysroot.py](../core_sysroot.py) rebuilds `core` and pure-Rust
+`compiler_builtins` from matching installed Rust sources. The pinned
+`compiler_builtins` manifest is 0.1.160. The Rust library copyright
+inventory records core's separate Unicode data exception. Its retained
+text also describes std and target components outside the allocator build.
+[Third-party catalog](../third_party.md)
 
-Core's manifest declaration does not replace the Unicode data exception in
-Rust's library copyright inventory. The package retains that input's notice
-alongside the matching Rust library notices.
+## Installed inventory
 
-The default license directory is `/usr/share/licenses/irralloc`; the installer
-can select a distribution-specific destination. `installed-notices.json` records
-component versions, manifest hashes, declared and selected terms, and hashes
-for every installed notice. Matching notices from the official Rust compiler are
-retained in `packaging/rust-notices`, with their compiler provenance and file
-hashes. These records identify the selected compiler notices. Packaging performs
-no license downloads and rejects changed active crate/runtime declarations or
-mismatched notice provenance for review. The complete Rust library copyright
-inventory also describes std and target-specific material outside this no_std
-build; its presence does not mean that material is linked.
+Look for `installed-notices.json` in `/usr/share/licenses/irralloc` or the
+distribution's chosen destination. The inventory records component versions,
+manifest hashes, declared and selected licenses and file hashes for the
+installed notices. `packaging/rust-notices` retains the matching official
+Rust texts with compiler provenance and hashes. Packaging rejects
+mismatched notice provenance and changes to applicable declarations for
+review. It uses local texts.
 
-## Separately installed libraries and tools
+[Installer](../packaging/install_licenses.py) · [Rust notice provenance](../packaging/rust-notices/PROVENANCE.json)
+
+## Separately supplied runtimes and tools
 
 | Component | Source/provider terms to retain if distributed | Current relationship |
 | --- | --- | --- |
@@ -51,26 +45,22 @@ build; its presence does not mean that material is linked.
 | LLVM libc++ and libc++abi | Apache-2.0 WITH LLVM-exception and retained individual upstream notices | Optional C++ runtime selection; outside the default package profile |
 | Unwinding provider | LLVM libunwind uses Apache-2.0 WITH LLVM-exception; Arch's standalone libunwind package declares MIT | The resolved provider determines the applicable component notices. |
 
-`system-reference/` retains the native header/startup and linked-library license
-texts. It contains no system runtime binaries. Each binary's `DT_NEEDED`
-entries and selected link inputs identify its
-providers in the Executable and Linkable Format (ELF). Separately installed
-build tools and test oracles are cataloged in [third_party.md](../third_party.md).
+`system-reference/` contains system-license texts for header/startup
+inputs and linked libraries. The runtime binaries come from their
+providers. Inspect ELF `DT_NEEDED` entries, loader resolution and selected
+link inputs to identify those providers for a build. Separately installed
+verification and packaging tools have their own terms.
+[Tool and runtime catalog](../third_party.md)
 
-## Complete source distribution
+## Complete source and evidence
 
-All retained vendor trees, including inactive sibling crates, carry their
-original licenses, notices and provenance. Their source is distributed
-even when it is excluded from every allocator build. The selected-source
-SipHash adaptation also retains its upstream attribution and local change
-record.
+The full vendor trees and selected SipHash snapshot preserve source-specific
+notices even when the corresponding implementations are outside the link
+graph. The vendored Cloudflare security-audit skill is MIT-licensed source
+review tooling. Exported Miri documentation retains adjacent MIT and
+Apache-2.0 license texts with MIT selected. Downloaded kernel/libc reference
+trees and installed compiler distributions are outside the allocator
+source and default package.
 
-The vendored Cloudflare security-audit skill is MIT-licensed source-only review
-tooling. Miri documentation copied by the evidence exporter retains adjacent MIT
-and Apache license files, with MIT selected. Review tooling and exported
-documentation are outside the allocator link graph. Downloaded
-OS/libc reference trees and installed compiler distributions are outside the
-allocator source tree and package.
-
-A compiler image, runtime bundle or additional source distribution needs its
-own complete input inventory.
+A runtime bundle, compiler image or additional source distribution has a
+different input inventory. [License selection policy](LICENSING.md)

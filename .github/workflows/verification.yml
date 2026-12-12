@@ -1,0 +1,59 @@
+name: Allocator code verification
+'on':
+  push:
+    branches:
+    - master
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verification:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'Irrevia-Studios/irralloc_dist' && github.actor != 'dependabot[bot]'
+      && github.event.deleted == false
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.timeout }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - suite: asan
+          name: AddressSanitizer and LeakSanitizer
+          timeout: 25
+        - suite: tsan
+          name: ThreadSanitizer
+          timeout: 25
+        - suite: kani
+          name: Kani proofs
+          timeout: 75
+        - suite: loom
+          name: Loom schedules
+          timeout: 25
+    defaults:
+      run:
+        shell: sh
+    steps:
+    - name: Check out trusted master push
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 1
+        persist-credentials: false
+        clean: true
+        submodules: false
+        lfs: false
+    - name: Prepare disposable runner core policy
+      run: |-
+        set -eu
+        sudo -n sysctl -w kernel.core_pattern=core
+        test "$(cat /proc/sys/kernel/core_pattern)" = core
+        df -h .
+    - name: Run verification in a fresh official container
+      env:
+        CI_IMAGE: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+        SUITE: ${{ matrix.suite }}
+        PYTHONDONTWRITEBYTECODE: '1'
+      run: python3 .github/ci/container.py "$SUITE" ubuntu "$CI_IMAGE"

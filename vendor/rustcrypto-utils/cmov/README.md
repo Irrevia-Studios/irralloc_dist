@@ -3,6 +3,7 @@
 [![Crate][crate-image]][crate-link]
 [![Docs][docs-image]][docs-link]
 [![Build Status][build-image]][build-link]
+[![Coverage][coverage-image]][coverage-link]
 ![Apache 2.0/MIT Licensed][license-image]
 ![MSRV][msrv-image]
 [![Project Chat][chat-image]][chat-link]
@@ -40,14 +41,14 @@ This crate is designed to operate in constant-time on the following CPU
 architectures:
 
 - `arm` (32-bit) ⚙️
-- `aarch64` ⚙️
+- `aarch64` ⚙️✅
 - `riscv32` ⚙️✅
-- `riscv64` ⚙️
+- `riscv64` ⚙️✅
 - `thumbv6` ⚙️✅
 - `thumbv7` ⚙️(with checks for `thumbv7em` ✅)
 - `x86` ⚙️
 - `x86_64` ⚙️✅
-- `wasm32`
+- `wasm32` ✅ (wasmcop checks via cranelift/singlepass)
 
 ⚙️: indicates platforms with `asm!`-backed constant-time operations
 
@@ -97,8 +98,8 @@ combinations, excluding explicitly unstable features.
 
 Licensed under either of:
 
-* [Apache License, Version 2.0](http://www.apache.org/licenses/LICENSE-2.0)
-* [MIT license](http://opensource.org/licenses/MIT)
+* [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0)
+* [MIT license](https://opensource.org/license/mit)
 
 at your option.
 
@@ -118,6 +119,8 @@ dual licensed as above, without any additional terms or conditions.
 [msrv-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg
 [build-image]: https://github.com/RustCrypto/utils/actions/workflows/cmov.yml/badge.svg
 [build-link]: https://github.com/RustCrypto/utils/actions/workflows/cmov.yml
+[coverage-image]: https://codecov.io/gh/RustCrypto/utils/branch/master/graph/badge.svg?component=cmov
+[coverage-link]: https://app.codecov.io/gh/RustCrypto/utils/tree/master/cmov%2Fsrc
 [chat-image]: https://img.shields.io/badge/zulip-join_chat-blue.svg
 [chat-link]: https://rustcrypto.zulipchat.com/#narrow/stream/260052-utils
 
@@ -129,7 +132,7 @@ dual licensed as above, without any additional terms or conditions.
 [predication]: https://en.wikipedia.org/wiki/Predication_(computer_architecture)
 [x86-cmov-conversion]: https://dsprenkels.com/cmov-conversion.html
 [`ctutils`]: https://docs.rs/ctutils
-[`cargo checkct`]: https://github.com/Ledger-Donjon/cargo-checkct
+[`cargo checkct`]: https://github.com/RustCrypto/cargo-checkct
 [BINSEC]: https://binsec.github.io/
 [file a security advisory]: https://github.com/RustCrypto/utils/security/advisories/new
 [RUSTSEC-2026-0003]: https://rustsec.org/advisories/RUSTSEC-2026-0003.html

@@ -19,7 +19,8 @@ fn main() {
         }
     }
     macro_rules! check {
-        ($integer:ty, $reduced:ty) => {{
+        ($integer:ty, $reduced:ty, $truncate:expr) => {{
+            let truncate = $truncate;
             let mut divisors = vec![1, 3, 7, <$integer>::MAX];
             for bit in 0..<$integer>::BITS {
                 let power: $integer = 1 << bit;
@@ -36,7 +37,7 @@ fn main() {
                 state = state
                     .wrapping_mul(0x2360_ed05_1fc6_5da4_4385_df64_9fcc_f645)
                     .wrapping_add(1);
-                divisors.push((state as $integer).max(1));
+                divisors.push(truncate(state).max(1));
             }
             divisors.sort_unstable();
             divisors.dedup();
@@ -52,7 +53,7 @@ fn main() {
                         2 => divisor,
                         3 => divisor.saturating_add(1),
                         4 => <$integer>::MAX,
-                        _ => state as $integer,
+                        _ => truncate(state),
                     };
                     assert_eq!(numerator / reduced, numerator / divisor);
                     assert_eq!(numerator % reduced, numerator % divisor);
@@ -65,10 +66,10 @@ fn main() {
             }
         }};
     }
-    check!(u16, StrengthReducedU16);
-    check!(u32, StrengthReducedU32);
-    check!(u64, StrengthReducedU64);
-    check!(u128, StrengthReducedU128);
-    check!(usize, StrengthReducedUsize);
+    check!(u16, StrengthReducedU16, |state| state as u16);
+    check!(u32, StrengthReducedU32, |state| state as u32);
+    check!(u64, StrengthReducedU64, |state| state as u64);
+    check!(u128, StrengthReducedU128, |state| state);
+    check!(usize, StrengthReducedUsize, |state| state as usize);
     println!("PASS {cases} reciprocal quotient/remainder cases across all widths");
 }

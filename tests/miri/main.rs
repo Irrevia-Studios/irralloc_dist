@@ -1,4 +1,4 @@
-//! Real allocator bookkeeping under a provenance-preserving interpreter model.
+//! Real allocator bookkeeping under a provenance-preserving OS model.
 #![deny(unsafe_op_in_unsafe_fn)]
 #![allow(
     clippy::arithmetic_side_effects,
@@ -50,6 +50,8 @@
 )]
 #[path = "../../src/access_policy.rs"]
 mod access_policy;
+#[cfg(feature = "asan-checks")]
+mod asan;
 #[path = "../../src/canary.rs"]
 mod canary;
 #[path = "../../src/canary_cache.rs"]
@@ -300,6 +302,12 @@ fn cached_small(source: &mut random::Random) {
     for (slot, &address) in adjacent.iter().enumerate() {
         assert_eq!(address, class.start + slot * class.size);
     }
+    // SAFETY: the verified contiguous slots are all live in this exclusive
+    // class. The fixture has taken no references or payload borrows yet.
+    #[cfg(feature = "asan-checks")]
+    unsafe {
+        asan::slab_bounds(&mut class, &adjacent);
+    }
     for p in adjacent {
         // SAFETY: each exact owned base is freed once under the same class
         // owner; no application borrow overlaps neighboring reserved canaries.
@@ -424,6 +432,11 @@ fn samples(source: &mut random::Random) {
         // SAFETY: samples is exclusive, class/alignment valid and the handle permanent.
         let p = unsafe { samples.allocate(8, 16, handle, geometry::SIZES[8] - config::CANARY) }
             .unwrap();
+        #[cfg(feature = "asan-checks")]
+        if id == 100 {
+            // SAFETY: p is the fresh unborrowed base from this exclusive pool.
+            unsafe { asan::sample_probe(&mut samples, p) };
+        }
         observe(&mut history, p, geometry::SIZES[8] - config::CANARY, handle);
         held.push((p, handle));
     }
@@ -500,8 +513,12 @@ fn large(source: &mut random::Random, smoke: bool) {
             table.free(p, None, None);
             assert_eq!(table.lookup_reference(p).references.count(), 1);
             assert_eq!(os::ptr(p).read(), 0x63);
+            #[cfg(feature = "asan-checks")]
+            let retired_base = os::ptr(p);
             table.reference(p, expected(handle), false);
             assert!(table.find(p).is_none());
+            #[cfg(feature = "asan-checks")]
+            asan::check_revoked(retired_base, "asan-retired-large");
         }
     }
     // SAFETY: a new live entry stays within its exclusively owned reservation.
@@ -513,8 +530,12 @@ fn large(source: &mut random::Random, smoke: bool) {
         assert!(table.resize_in_mapping(p, os::PAGE, os::PAGE));
         assert_eq!(table.lookup_reference(p).retained_size, os::PAGE * 2);
         assert_eq!(table.containing(p + os::PAGE * 2 - 1), Some(p));
+        #[cfg(feature = "asan-checks")]
+        let trimmed_page = os::ptr(p + os::PAGE);
         table.reference(p, expected(handle), false);
         assert!(table.resize_in_mapping(p, os::PAGE, os::PAGE));
+        #[cfg(feature = "asan-checks")]
+        asan::check_revoked(trimmed_page, "asan-large-trim");
         table.free(p, None, None);
     }
 }
@@ -1128,7 +1149,5 @@ fn main() {
     selected_policy(&mut source, smoke);
     privileged_policy(&mut source, smoke);
     os::cleanup();
-    println!(
-        "PASS real slab/type/sample/large/reference/mutex bookkeeping under the interpreter-only OS model"
-    );
+    println!("PASS real slab/type/sample/large/reference/mutex bookkeeping under the modeled OS");
 }

@@ -82,7 +82,7 @@ mod division {
 mod os {
     use crate::{large::Region, slab::Slab};
     use core::{
-        mem::{MaybeUninit, align_of, size_of},
+        mem::MaybeUninit,
         ptr,
         sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU8, Ordering::Relaxed},
     };

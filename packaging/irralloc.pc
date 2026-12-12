@@ -4,6 +4,6 @@ includedir=${prefix}/include
 
 Name: irralloc
 Description: Type-segregated allocator with C and C++ interfaces
-Version: 1.0.0
+Version: 1.0.1
 Libs: -L${libdir} -lirralloc
 Cflags: -I${includedir}

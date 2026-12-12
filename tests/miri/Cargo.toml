@@ -7,6 +7,9 @@ build = "../../build.rs"
 
 [workspace]
 
+[features]
+asan-checks = []
+
 [dependencies]
 irralloc-siphash = { path = "../../vendor/irralloc-siphash" }
 chacha20poly1305 = { path = "../../vendor/aeads/chacha20poly1305", default-features = false, features = ["zeroize"] }

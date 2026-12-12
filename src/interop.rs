@@ -13,7 +13,8 @@ static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 #[derive(Clone, Copy)]
 #[allow(
     clippy::exhaustive_structs,
-    reason = "Compiler ABI token is an opaque pair of scalar allocation identity and serial."
+    unnameable_types,
+    reason = "The C ABI names this opaque allocation identity and serial pair through include/irralloc.h."
 )]
 pub struct Token {
     pub allocation: usize,

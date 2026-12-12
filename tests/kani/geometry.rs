@@ -130,7 +130,9 @@ fn page_rounding_preserves_the_requested_extent() {
             assert!(rounded >= size);
             assert!(rounded - size < os::PAGE);
         }
-        None => assert!(size > largest_page_multiple),
+        None => {
+            assert!(size > largest_page_multiple);
+        }
     }
 }
 

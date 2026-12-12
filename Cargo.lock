@@ -12,7 +12,7 @@ dependencies = [
 
 [[package]]
 name = "block-buffer"
-version = "0.12.1"
+version = "0.12.2"
 dependencies = [
  "hybrid-array",
  "zeroize",
@@ -66,14 +66,14 @@ dependencies = [
 
 [[package]]
 name = "ctutils"
-version = "0.4.8"
+version = "0.4.9"
 dependencies = [
  "cmov",
 ]
 
 [[package]]
 name = "hybrid-array"
-version = "0.4.15"
+version = "0.4.16"
 dependencies = [
  "typenum",
  "zeroize",
@@ -88,7 +88,7 @@ dependencies = [
 
 [[package]]
 name = "irralloc"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chacha20",
  "chacha20poly1305",

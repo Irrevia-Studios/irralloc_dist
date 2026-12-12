@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+SUITES = ('native', 'distros', 'miri', 'lint', 'asan', 'tsan', 'kani', 'loom')
 FAMILIES = {'arch': 'archlinux', 'fedora': 'fedora', 'debian': 'debian', 'ubuntu': 'ubuntu'}
 LICENSES = {'arch': 'arch', 'fedora': 'fedora', 'debian': 'debian', 'ubuntu': 'debian'}
 ENVIRONMENT = dict(CARGO_NET_OFFLINE='true', CARGO_INCREMENTAL='0', CCACHE_DISABLE='1',
@@ -18,7 +19,7 @@ ENVIRONMENT = dict(CARGO_NET_OFFLINE='true', CARGO_INCREMENTAL='0', CCACHE_DISAB
 
 
 def container_command(suite, distro, image, root=ROOT, model=None):
-    if suite not in ('native', 'distros', 'miri', 'lint') or distro not in FAMILIES:
+    if suite not in SUITES or distro not in FAMILIES:
         raise ValueError('Unknown suite or distribution')
     if suite != 'distros' and distro != 'ubuntu':
         raise ValueError('Non-distribution suites require the Ubuntu runner')
@@ -30,8 +31,11 @@ def container_command(suite, distro, image, root=ROOT, model=None):
     if ',' in str(root):
         raise ValueError('Workspace path cannot contain Docker mount separators')
     command = ['docker', 'run', '--rm', '--init', '--ulimit=core=0:0', '--pull=always',
-               '--security-opt=no-new-privileges',
-               '--mount', f'type=bind,source={root},target={root}', '--workdir', str(root)]
+               '--security-opt=no-new-privileges']
+    if suite == 'native':
+        # Reserve CPU and memory for the hosted runner and Docker daemon.
+        command += ['--cpus=1.5', '--memory=6g', '--memory-swap=6g']
+    command += ['--mount', f'type=bind,source={root},target={root}', '--workdir', str(root)]
     selected = {**ENVIRONMENT, 'CI_SUITE': suite, 'DISTRO': distro,
                 'LICENSE_PROVIDER': LICENSES[distro]}
     if model:
@@ -56,6 +60,26 @@ def suite_commands(suite, env):
                 raise ValueError('Unknown Miri borrow model')
             command += ['--models', env['MIRI_MODEL']]
         return [(command, {})]
+    if suite in ('asan', 'tsan'):
+        command = [python, f'tests/{suite}_check.py', '--rust-root', env['IRRALLOC_CI_RUST'],
+                   '--llvm-root', env['IRRALLOC_LLVM_ROOT'], '--output', f'builds/ci-{suite}']
+        if suite == 'asan':
+            command.append('--leak-check')
+        return [(command, {})]
+    if suite == 'kani':
+        rust_lib = Path(env['IRRALLOC_CI_RUST']) / 'lib'
+        libraries = (rust_lib, rust_lib / 'rustlib/x86_64-unknown-linux-gnu/lib')
+        return [([python, 'tests/kani_check.py', '--driver', 'kani-driver', '--output', 'builds/ci-kani'],
+                 {'LD_LIBRARY_PATH': os.pathsep.join(map(str, libraries))})]
+    if suite == 'loom':
+        cargo = str(Path(env['IRRALLOC_CI_RUST']) / 'bin/cargo')
+        manifest = ['--manifest-path', 'tests/loom/Cargo.toml']
+        return [
+            ([cargo, 'fetch', '--locked', *manifest],
+             {'RUSTC_WRAPPER': '', 'CARGO_NET_OFFLINE': 'false'}),
+            ([cargo, 'test', '--frozen', *manifest, '--target-dir', 'builds/ci-loom'],
+             {'RUSTC_WRAPPER': '', 'CARGO_NET_OFFLINE': 'true'}),
+        ]
     if suite != 'distros':
         raise ValueError('Unknown suite')
     return [
@@ -83,7 +107,8 @@ def run_inside(suite, model=None):
         env['MIRI_MODEL'] = model
     for relative in ['builds/ci-native', 'builds/ci-production', 'builds/ci-ub',
                      'builds/ci-miri', 'builds/ci-development', 'builds/ci-reciprocal',
-                     'builds/ci-stage', 'builds/ci-smoke', 'builds/ci-lint']:
+                     'builds/ci-stage', 'builds/ci-smoke', 'builds/ci-lint',
+                     'builds/ci-asan', 'builds/ci-tsan', 'builds/ci-kani', 'builds/ci-loom']:
         if (ROOT / relative).exists():
             raise SystemExit('CI output must be fresh: ' + relative)
     for regression in ['test_toolchain.py', 'test_dependabot.py',
@@ -92,15 +117,15 @@ def run_inside(suite, model=None):
         subprocess.run([sys.executable, str(ROOT / '.github/ci' / regression)],
                        cwd=ROOT, env=env, check=True)
     command = [sys.executable, str(ROOT / '.github/ci/toolchain.py')]
-    if suite == 'miri':
-        command.append('--miri')
+    if suite in ('miri', 'kani', 'loom'):
+        command.append('--' + suite)
     subprocess.run(command, cwd=ROOT, env=env, check=True)
     values = dict(line.split('=', 1) for line in Path(env['GITHUB_ENV']).read_text().splitlines()
                   if line.strip())
     if set(values) != {'GIT_CONFIG_GLOBAL', 'CARGO_HOME', 'IRRALLOC_CI_RUST'}:
         raise SystemExit('Unexpected toolchain environment entries')
     env.update(values)
-    if suite in ('distros', 'native'):
+    if suite in ('distros', 'native', 'asan', 'tsan', 'kani'):
         expected = (ROOT / '.github/ci/public-vendor-tree').read_text().strip()
         actual = subprocess.check_output(['git', 'rev-parse', 'HEAD:vendor'],
                                          cwd=ROOT, env=env, text=True).strip()
@@ -108,7 +133,7 @@ def run_inside(suite, model=None):
             raise SystemExit('The vendor tree differs from the checked release snapshot')
         subprocess.run(['git', 'diff', '--exit-code', 'HEAD', '--', 'vendor'],
                        cwd=ROOT, env=env, check=True)
-    if suite == 'distros':
+    if suite in ('distros', 'asan', 'tsan'):
         env['IRRALLOC_RUST_ROOT'] = env['IRRALLOC_CI_RUST']
         env['IRRALLOC_LLVM_ROOT'] = str(Path(Path(env['GITHUB_PATH']).read_text().splitlines()[0]).parent)
     env['PATH'] = os.pathsep.join(Path(env['GITHUB_PATH']).read_text().splitlines()) + os.pathsep + env['PATH']
@@ -146,7 +171,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--inside', action='store_true')
     parser.add_argument('--model', choices=['stacked', 'tree'])
-    parser.add_argument('suite', choices=['native', 'distros', 'miri', 'lint'])
+    parser.add_argument('suite', choices=SUITES)
     parser.add_argument('distro', choices=sorted(FAMILIES))
     parser.add_argument('image', nargs='?')
     args = parser.parse_args()

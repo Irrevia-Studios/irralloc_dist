@@ -1,6 +1,7 @@
 [build]
 rustflags = ["--cfg", 'chacha20_backend="soft"', "--cfg", 'poly1305_backend="soft"']
 rustc-wrapper = "./rustc_policy.py"
+rustc-workspace-wrapper = "./rust_lint_policy.py"
 
 [net]
 offline = true

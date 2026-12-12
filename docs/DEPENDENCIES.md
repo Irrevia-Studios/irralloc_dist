@@ -1,10 +1,11 @@
-# Local dependency graph
+# Verify the frozen Rust dependency graph
 
-The allocator, primitive and Miri fixtures resolve eighteen local Rust crates
-from ten complete Git subtrees and one maintained limited SipHash
-snapshot. All three lockfiles are frozen and regenerate
-offline. The exact name/version/path allowlist comes from
-[PROVENANCE.json](../vendor/PROVENANCE.json), checked by dependency_policy.py.
+The allocator, primitive fixtures and Miri fixtures each resolve eighteen
+local crates offline. The [provenance ledger](../vendor/PROVENANCE.json)
+records name, version, path and source revisions for ten complete subtrees
+and one maintained SipHash snapshot. [dependency_policy.py](../dependency_policy.py)
+uses that ledger as the graph allowlist. The lockfiles for all three
+manifests must match it.
 
 | Crate | Version | Source |
 | --- | --- | --- |
@@ -14,8 +15,8 @@ offline. The exact name/version/path allowlist comes from
 | cfg-if | 1.0.5 | [Local crate](../vendor/cfg-if/Cargo.toml) |
 | zeroize | 1.9.2 | [Local crate](../vendor/rustcrypto-utils/zeroize/Cargo.toml) |
 | inout | 0.2.6 | [Local crate](../vendor/rustcrypto-utils/inout/Cargo.toml) |
-| block-buffer | 0.12.1 | [Local crate](../vendor/rustcrypto-utils/block-buffer/Cargo.toml) |
-| ctutils | 0.4.8 | [Local crate](../vendor/rustcrypto-utils/ctutils/Cargo.toml) |
+| block-buffer | 0.12.2 | [Local crate](../vendor/rustcrypto-utils/block-buffer/Cargo.toml) |
+| ctutils | 0.4.9 | [Local crate](../vendor/rustcrypto-utils/ctutils/Cargo.toml) |
 | cmov | 0.5.4 | [Local crate](../vendor/rustcrypto-utils/cmov/Cargo.toml) |
 | chacha20poly1305 | 0.11.0 | [Local crate](../vendor/aeads/chacha20poly1305/Cargo.toml) |
 | aead | 0.6.1 | [Local crate](../vendor/crypto-traits/aead/Cargo.toml) |
@@ -23,73 +24,55 @@ offline. The exact name/version/path allowlist comes from
 | crypto-common | 0.2.2 | [Local crate](../vendor/crypto-traits/crypto-common/Cargo.toml) |
 | universal-hash | 0.6.1 | [Local crate](../vendor/crypto-traits/universal-hash/Cargo.toml) |
 | poly1305 | 0.9.1 | [Local crate](../vendor/universal-hashes/poly1305/Cargo.toml) |
-| hybrid-array | 0.4.15 | [Local crate](../vendor/hybrid-array/Cargo.toml) |
+| hybrid-array | 0.4.16 | [Local crate](../vendor/hybrid-array/Cargo.toml) |
 | typenum | 1.20.1 | [Local crate](../vendor/typenum/Cargo.toml) |
 | irralloc-siphash | 0.1.0 | [Borrowed snapshot](../vendor/irralloc-siphash/UPSTREAM.md) |
 
-The provenance ledger records exact upstream and maintained revisions,
-features and source-tree hashes. Complete subtrees retain upstream ancestry,
-sibling sources and licenses. The limited SipHash adaptation retains its
-selected upstream files and a file-level change record.
+Complete sibling source trees and original notices accompany the active crates.
+Only the frozen graph enters these builds. System libc is a native runtime
+dependency. The graph contains no Rust libc, cpufeatures, getrandom, alloc/std
+or registry dependency. The path-only Rust global-allocator adapter has
+no Rust dependencies and links the separately built shared library.
+[Adapter manifest](../rust/irralloc-allocator/Cargo.toml)
 
-## Upstream cryptography
+## Identify the active implementations
 
-The default canary backend is the limited upstream SipHash-2-4 adaptation in
-vendor/irralloc-siphash. It preserves the pinned upstream algorithm, replacing
-unsafe decoding with safe arrays/iterators and adding upstream zeroize erasure.
-It is no_std and forbids unsafe code. UPSTREAM.json records original and local
-hashes; its AGENTS.md requires upstream comparison whenever that code changes.
-Only the necessary upstream code is retained, without a full subtree import.
-The snapshot's only dependency is the local zeroize crate. It exposes one-shot
-byte hashing in a no_std build.
+| Use | Selected implementation |
+| --- | --- |
+| Default canary | The maintained no_std one-shot SipHash-2-4 snapshot from siphasher 1.0.5, with safe decoding and upstream zeroize. |
+| Optional ChaCha canary | Upstream XChaCha20Poly1305 with empty plaintext and associated data, using only input encoding and output truncation in owned code. |
+| Optional XOR canary | Explicit weaker linear backend. |
+| Allocation randomness | Upstream software ChaCha8 with entropy supplied through the Linux boundary. |
+| Division and secret erasure | The maintained strength_reduce selection and upstream zeroize. |
 
-The selectable `chacha` canary backend uses the upstream `chacha20poly1305` crate's XChaCha20Poly1305 API with
-empty plaintext and associated data. Owned code only encodes the fixed nonce,
-calls that API and truncates the returned tag. The selected source, version and
-local changes are recorded in the provenance ledger. Integration checks compare
-the tag with an independently generated libsodium vector.
-The explicit `xor` backend is linear and provides weaker protection than
-a keyed pseudorandom function (PRF).
-All choices retain independent active/inactive keys and a low zero byte.
+Both ChaCha and Poly1305 require software selection. Their maintained
+patches remove unused x86 cpufeatures dependencies and reject other
+backends. The strength_reduce patch uses associated constants and keeps
+its general helper path under test configuration.
+[Maintained patches](../vendor/PATCHES.md) · [Borrowed SipHash source record](../vendor/irralloc-siphash/UPSTREAM.md)
 
-Both ChaCha and Poly1305 select their upstream software backends. The maintained
-patches remove unused x86 cpufeatures declarations and require software
-selection. The strength_reduce patch uses associated constants and gates its
-general division helpers to tests. See the current source deltas and revisions
-in [PATCHES.md](../vendor/PATCHES.md).
+The graph disables default AEAD allocation/randomness features. Selected
+zeroize features cover AEAD, cipher and RNG working state. Persistent
+mapped state retains primitive key data and instantiates upstream objects
+where used. The compiler wrapper forbids unsafe code in the active
+SipHash, ChaCha20, strength_reduce, rand_core and cfg-if crates. It
+overrides incompatible lint options and rejects argument response files.
+Other upstream crates keep their own implementation policy.
+[Compiler wrapper](../rustc_policy.py)
 
-Default features are disabled for AEAD allocation/randomness. The graph contains
-no Rust libc, cpufeatures, getrandom, alloc/std or external registry dependency.
-System libc remains a native runtime dependency. Entropy comes through the
-allocator's existing OS boundary. Explicit zeroize features cover the AEAD key,
-ChaCha state, Poly1305 state and cipher stream buffer. Permanent mmap-backed
-state stores primitive key bytes rather than assuming upstream object layouts;
-temporary upstream objects are constructed normally and erased on drop.
+## Review an update
 
-The rustc wrapper forbids unsafe code in irralloc-siphash, chacha20, strength_reduce,
-rand_core and cfg-if even against dependency lint-cap/force-warn overrides.
-It accepts explicit compiler arguments only and rejects `@path` response files
-before invoking rustc, so options cannot remain hidden from the policy parser.
-Upstream support crates retain their own implementation policies; they are not
-silently subjected to the allocator's broad owned-code lint policy.
+Compare imported trees and local patch paths with the ledger. Preserve
+upstream authorship, complete history, notices and applicable licenses.
+Regenerate the root, primitive and Miri graphs offline when applicable.
+Check exact paths and versions, both missing-software-flag rejection
+cases, the published and independent vectors, integer/RNG oracles and
+affected native or interpreter profiles. The ChaCha canary already has a
+libsodium-derived comparison vector. Inactive sibling algorithms are
+outside the executed scope.
 
-## Verification and updates
-
-Dependency checks compare every applicable graph with its declared local
-paths and versions. Integer oracles and published/independent vectors exercise
-the selected implementations. Inactive sibling algorithms remain outside that
-execution scope.
-
-Required checks include rejection of either missing software-backend flag,
-published/independent vectors, existing division/RNG oracles, combined-LTO builds,
-native profiles and Miri bookkeeping checks.
-
-Retain upstream authorship, full history and licenses when updating. Reapply only
-necessary maintained selection patches, sign and sign off project-authored
-commits, update the patch ledger and compare imported trees before publication.
-Archive the comparison and verification results on `internal/restricted-history`.
-
-The no_std Rust GlobalAlloc adapter has no Rust dependencies and dynamically
-links the separately built DSO. Its downstream fixture adds only that local
-adapter. It does not expand this allocator dependency graph. Source/runtime
-license facts and external Rust tooling are listed in [third_party.md](../third_party.md).
+Record changed sources and verification with the affected revisions.
+Sign and sign off project-authored vendor patch commits and retain the
+comparison evidence in `internal/restricted-history`.
+[License policy](LICENSING.md) · [Development checks](../tests/development_check.py) ·
+[Verification](VERIFICATION.md)

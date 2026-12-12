@@ -30,4 +30,14 @@ fn main() {
             }
         }
     }
+    // End each nonempty view at the heap allocation boundary so AddressSanitizer
+    // can detect reads beyond the final byte.
+    for offset in 0..32 {
+        for length in 1..=257 {
+            let mut storage = vec![0u8; offset + length].into_boxed_slice();
+            assert!(memory::all_zero(&storage[offset..]));
+            storage[offset + length - 1] = 1;
+            assert!(!memory::all_zero(&storage[offset..]));
+        }
+    }
 }

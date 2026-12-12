@@ -1,89 +1,75 @@
-# Permanent slab ownership, private regions and guarded samples
+# Small allocation placement and guarded sampling
 
-irralloc assigns small-object pages permanently to their recorded type and
-allocation-interface version. This prevents one type from acquiring pages that
-previously held a different record. Private regions add reserved address space
-for selected types, and sampled allocations add inaccessible guard pages.
+Small allocations have three placement paths. The allocation route controls
+which addresses can be reused, which limits apply and whether guard pages are
+adjacent to the object.
 
-An arena groups independently locked size classes. A slab contains equal-sized
-slots from one class. Quarantine is a bounded queue or random stage that delays
-storage reuse after reclamation.
+| Placement | Selection | Reuse boundary |
+| --- | --- | --- |
+| Shared slab | Ordinary small allocation in the thread's arena | Only the original type/entry record can reuse a slab, even after purge. |
+| Private slab | Known type selected before its first route | The record's own lazy small-class reservation. |
+| Guarded sample | Eligible shared allocation, subject to the rate and available slots | A single page with two inaccessible neighbors. The same type/entry record may reuse it after reclamation and quarantine. |
 
-## Default type segregation
+Large and over-page-aligned allocations use independent mappings that can
+eventually unmap. They have no permanent slab assignment. Privileged
+retirement has a [separate permanent-address rule](RUNTIME_POLICY.md#privileged-allocation).
 
-All small slab allocations are segregated by full interned type identity and
-allocation entry version. Different known identities never share a slab;
-generic and typed-unknown storage are separate from known types and from each
-other. Sharing an arena does not weaken segregation. A slab's assignment
-persists for process lifetime, including after free, quarantine and trim.
-Physical pages may be purged and recommitted only for the same record.
+## Shared slabs
 
-Type-specific partial, cached-empty and protected-empty lists share existing
-arena/class locks, RNGs and quarantine arrays. Direct record/class bin lookup
-avoids scanning other types. Bin/record exhaustion returns ENOMEM without
-mixed-type fallback. The private-region identity and budget limits below do
-not limit the number of ordinary segregated types.
+A slab divides pages into equal-sized slots. The owner is its full interned
+type identity and entry version. Generic, typed-unknown and known records
+occupy separate slabs. Per-type partial, cached-empty and protected-empty
+lists use the arena's class locks, random streams and quarantine arrays.
+Direct bin lookup stays within the record. Record/bin exhaustion returns
+`ENOMEM` and preserves segregation.
 
-The cost includes at least one slab for each live type/arena/class combination.
-Sparse types can incur physical-page fragmentation. Empty eligible pages can be purged without abandoning their
-permanent virtual reservations. Same-type stale-pointer reuse remains possible.
-Large/over-page-aligned mappings are independent but eventually unmap; their
-addresses do not have this permanent slab assignment guarantee.
+The cost is at least one slab for each live type/arena/class combination.
+Free and trim can purge eligible pages while retaining their virtual addresses.
+Same-type stale-pointer reuse remains possible. The ordinary type pool and
+class capacity are separate from the private-region limits.
+[Allocation paths](ARCHITECTURE.md)
 
-Known typed identities can select permanent private small-object regions before
-their first allocation attempt. Shared small allocations can separately enter a
-bounded guard-page sampling pool.
+## Choose a private region
 
-## Type selection
+Call `__typed_alloc_v1_isolate_type(descriptor)` with a known identity before
+the record's first allocation route. Successful selection and a repeated
+identical call preserve errno. An unknown type returns `EINVAL`, ordinary
+routing already selected gives `EBUSY`, and exhausted count or virtual
+budget gives `ENOMEM`.
 
-`__typed_alloc_v1_isolate_type(descriptor)` requires a known identity. Repeated
-selection succeeds; a type whose ordinary routing is already chosen returns
-EBUSY. Unknown identity returns EINVAL. Exhausted type count or address budget
-returns ENOMEM. Successful selection preserves errno.
+The default permits 16 selected identities with 2 MiB usable per created
+class and 64 MiB of aggregate virtual capacity for reservations, guards,
+domain records and class metadata. Classes reserve space lazily. Failure
+keeps any existing selection and does not route through shared slabs.
+Resize retains the original type choice. Addresses and selection persist
+while free and trim can discard physical backing. Outside the published
+private bounds a negative lookup can skip the registry lock. Addresses in
+the bounds still require locked ownership validation.
+[Private-region implementation](../src/isolation.rs) · [Build limits](CONFIGURATION.md)
 
-Selection applies to the full identity and entry version. Private class
-reservations are lazy and retain the common slab ownership, reference, canary
-and quarantine rules. Allocation failure does not silently use shared slabs.
-Ordinary realloc retains selection. Large or over-page-aligned allocations
-use independent large mappings rather than a private small-class region.
+## Read a guarded-sample result
 
-The defaults allow 16 identities, 2 MiB usable bytes per created class and a
-64 MiB aggregate private address budget. The budget includes user reservations,
-guards, domain records and class metadata. It is not 64 MiB of immediately
-committed payload memory. Reservations and selection persist for process
-lifetime; free and trim can release physical pages but do not remove selection.
+A shared nonzero class fitting one 4096-byte page with alignment at most a
+page is eligible. The class RNG selects attempts under the class lock.
+The usual rate is 1/10000. Unsampled calls avoid the sampling mutex.
+Selected private types use their slab route.
 
-Published private mapping bounds only grow. A negative ownership lookup can
-skip the registry lock outside those bounds. Addresses within the bounds still
-require locked registry validation.
+An eligible page is selected uniformly from unused slots and reusable slots
+with the same permanent record. The object is placed at a randomly selected
+page edge with the requested alignment. Alignment slack can separate it
+from the guard. Size queries return the requested extent. Trailing class
+padding follows the ordinary zeroing and bounds-assurance rules.
 
-## Guarded sampling
+The default pool reserves 1.5 MiB of user and guard address space for 128
+slots, with a 64-entry protected first-in, first-out queue. The reservation
+is created on first successful sampling. Saturation and recoverable setup
+failure fall back to the matching slab. Rate 0 disables ordinary sampling.
+Rate 1 forces attempts. A zero queue length permits recommit as soon as
+the protected slot is eligible. A positive length must be smaller than the
+slot count.
 
-A shared nonzero small class that fits in one 4096-byte page, with alignment at
-most a page, is eligible. Default selection probability is 1/10000 per eligible
-allocation attempt. The owning class RNG selects it under the existing class
-lock; an unsampled allocation does not take the sampling mutex.
-
-A sample is placed at a random left/right page edge with the requested
-alignment. Two inaccessible pages neighbor its data page. Size queries report the requested extent. Trailing class padding is
-initialized to zero and checked according to the bounds-assurance policy.
-Alignment slack beyond the slot can remain between the slot and a guard. Selection
-is uniform among currently eligible pages, including never-used pages and reusable
-pages permanently owned by the requested type/entry record.
-
-The defaults provide 128 slots, a 64-entry protected first-in, first-out (FIFO) free queue and a 1.5 MiB
-user/guard reservation created on first successful sampling. Saturation or
-recoverable setup failure falls back to the matching type's slab path. Each
-sampled page retains its first type/entry owner permanently and can only be
-recommitted for that owner. Selected private types bypass sampling.
-
-Retirement with references keeps the data page accessible and registered.
-At final reclamation, ownership/type/size/canary checks precede required page
-protection and purge. The page stays inaccessible until its slot is recommitted
-for another allocation. Required protection or purge errors abort. Reuse does
-not provide a permanent allocation-generation check.
-
-Rate 0 disables sampling; rate 1 forces attempts while capacity is available.
-FIFO length 0 permits immediate recommit after protecting freed pages. A
-positive FIFO length must be smaller than the slot count so the queue alone
-cannot retain every slot. Settings are in [CONFIGURATION.md](CONFIGURATION.md).
+Reference-held retirement keeps the page registered and accessible under
+the default policy. At final reclamation the allocator finishes its checks,
+then protects and purges the page. Required protection or purge failure
+aborts. A later allocation for the same record can recommit the slot.
+[Sampling implementation](../src/sampling.rs) · [References](REFERENCE_COUNTS.md)

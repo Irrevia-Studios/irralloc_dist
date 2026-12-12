@@ -9,11 +9,16 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-NIGHTLY = '2026-11-28'
-NIGHTLY_COMMIT = 'c82ce15637153c025d29abbaff6035a177361788'
+sys.path.insert(0, str(ROOT))
+from rust_lint_policy import RUST_LINT_FLAGS
+
+NIGHTLY = '2026-12-12'
+NIGHTLY_COMMIT = 'cb1dc3302d6e598161c726988f4a6257fe5f2a74'
+NIGHTLY_MANIFEST_SIGNATURE_SHA256 = 'e0b7271674f0ba01f5931de3fa22aa9409211281e903bc30ed8935aff359694f'
 DEFAULT_TOOLCHAIN = (Path(os.environ.get('RUSTUP_HOME', Path.home() / '.rustup')) /
                      'toolchains' / ('nightly-' + NIGHTLY + '-x86_64-unknown-linux-gnu'))
 CONFIGURATION = dict(N_ARENA='2', EXTENDED_SIZE_CLASSES='false',
@@ -30,13 +35,17 @@ CHECKS = ['-Zmiri-strict-provenance', '-Zmiri-symbolic-alignment-check',
           '-Zmiri-max-extra-rounding-error']
 POSITIVE_COMPLETION = (
     b'PASS real slab/type/sample/large/reference/mutex bookkeeping '
-    b'under the interpreter-only OS model'
+    b'under the modeled OS'
 )
 
 
 def file_sha(path):
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def miri_environment(flags):
+    return {'MIRIFLAGS': ' '.join((*flags, *RUST_LINT_FLAGS))}
 
 
 def resume_report(out, expected):
@@ -132,10 +141,14 @@ def main():
                'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'RUSTC', 'RUSTC_WRAPPER',
                'RUSTC_WORKSPACE_WRAPPER', 'RUSTC_BOOTSTRAP', 'CARGO_TARGET_DIR',
                'CARGO_BUILD_TARGET', 'CARGO_BUILD_RUSTFLAGS', 'CARGO_BUILD_RUSTC',
+               'CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER',
                'MIRIFLAGS', 'MIRI', 'RUSTC_LOG', 'LD_PRELOAD']}
     env.update(PATH=str(toolchain / 'bin') + os.pathsep + env.get('PATH', ''),
                CARGO_HOME=str(cargo_home),
                CARGO_NET_OFFLINE='true', CARGO_BUILD_RUSTC_WRAPPER='',
+               # cargo-miri must wrap its compiler directly. The target's
+               # rustc lints are supplied through MIRIFLAGS instead.
+               CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER='',
                MIRI_SYSROOT=str(out / 'sysroot'), MIRI_LOG='trace',
                RUST_BACKTRACE='full', MIRI_BACKTRACE='full',
                RUSTFLAGS='--cfg chacha20_backend="soft" --cfg poly1305_backend="soft" -Cdebug-assertions=yes '
@@ -152,8 +165,10 @@ def main():
                   requested_corpus_logging=args.corpus_log_level,
                   base_environment={k: env[k] for k in [
                       'RUSTFLAGS', 'MIRI_SYSROOT', 'MIRI_LOG', 'MIRI_BACKTRACE',
-                      'RUST_BACKTRACE', 'CARGO_NET_OFFLINE', 'CARGO_BUILD_RUSTC_WRAPPER']})
-    sources = [ROOT / 'build.rs', ROOT / '.cargo/config.toml', Path(__file__).resolve()]
+                      'RUST_BACKTRACE', 'CARGO_NET_OFFLINE', 'CARGO_BUILD_RUSTC_WRAPPER',
+                      'CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER']})
+    sources = [ROOT / 'build.rs', ROOT / '.cargo/config.toml',
+               ROOT / 'rust_lint_policy.py', Path(__file__).resolve()]
     sources += sorted((ROOT / 'src').glob('*.rs'))
     sources += sorted((ROOT / 'tests/miri').glob('*'))
     vendor = subprocess.check_output(['git', 'ls-files', '-z', 'vendor'], cwd=ROOT).decode().split('\0')
@@ -273,14 +288,14 @@ def main():
             for mode, diagnostic in [('use-after-free', 'has been freed'),
                                      ('alias', 'Undefined Behavior'), ('data-race', 'Data race')]:
                 run([*base, '--bin', 'checker-probes', '--', mode], model + '-' + mode,
-                    {'MIRIFLAGS': ' '.join(flags + ['-Zmiri-seed=0'])}, diagnostic)
+                    miri_environment([*flags, '-Zmiri-seed=0']), diagnostic)
     for model in args.models:
         flags = CHECKS + (['-Zmiri-tree-borrows', '-Zmiri-tree-borrows-implicit-writes'] if model == 'tree' else [])
         run([*base, '--bin', 'allocator-model', '--', 'trace-smoke'], model + '-trace-smoke',
-            {'MIRIFLAGS': ' '.join(flags + ['-Zmiri-seed=0'])}, expected_completions=1)
+            miri_environment([*flags, '-Zmiri-seed=0']), expected_completions=1)
         selected = flags + [f'-Zmiri-many-seeds=0..{args.seeds}', '-Zmiri-many-seeds-keep-going']
         result = run([*base, '--bin', 'allocator-model'], model + '-bookkeeping',
-                     {'MIRIFLAGS': ' '.join(selected), 'MIRI_LOG': args.corpus_log_level},
+                     {**miri_environment(selected), 'MIRI_LOG': args.corpus_log_level},
                      expected_completions=args.seeds)
         profile = dict(model=model, seeds=args.seeds, flags=selected, passed=result['passed'])
         prior = next((p for p in report['profiles'] if p['model'] == model), None)

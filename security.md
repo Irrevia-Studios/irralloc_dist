@@ -1,32 +1,28 @@
-# Vulnerability reports
+# Reporting an irralloc vulnerability
 
-Report implementation defects or violations of documented irralloc guarantees
-to an authorized maintainer through an established private channel. Remove
-credentials and unrelated personal data from reports.
-Store retained findings, remediation records and verification evidence on
-`internal/restricted-history` with access limited to authorized reviewers.
+Use an established private channel with an authorized maintainer. Identify the
+documented contract and the behavior you observed. Remove credentials and
+unrelated personal data before sharing evidence.
 
 ## Scope
 
-The supported scope is x86-64 Linux ELF LP64 and the published
-[allocation contracts](docs/CONTRACT.md), [reference lifetimes](docs/REFERENCE_COUNTS.md)
-and [protection boundaries](docs/HARDENING.md).
+The supported target is x86-64 Linux ELF LP64. Reports can cover the native
+allocator, its typed interfaces and the Rust global-allocator adapter.
+Callers supply valid foreign pointers, synchronize payload access and manage C++
+object lifetimes. [Allocation contract](docs/CONTRACT.md) ·
+[Reference lifetimes](docs/REFERENCE_COUNTS.md) · [Protection limits](docs/HARDENING.md)
 
-Reports should identify observed behavior against a documented allocation or
-protection contract. Callers are responsible for foreign pointer validity,
-payload synchronization and C++ object lifetime. The native Rust GlobalAlloc
-adapter follows the same DSO ownership and startup-loading contracts.
+## Evidence for triage
 
-## Reproduction evidence
+- Identify the source revision, allocator configuration, loading method, CPU,
+  kernel, compiler and C++ standard library.
+- Give the expected result, observed result and impact, with the smallest
+  evidence needed to reproduce the discrepancy privately. Include the exact
+  build and test commands and any relevant diagnostic.
+- For a lifetime or concurrency report, identify the allocation's ownership
+  transitions and the synchronization used. Attach relevant logs, IR, assembly
+  or binary observations when they help locate the defect.
 
-Include the repository revision, compiler and C++ library versions, relevant
-CPU/kernel details, exact build/run commands, configuration and loading method.
-Supply a minimal reproducer, expected/observed behavior, impact and the affected
-contract. Logs, IR, assembly, ELF evidence or a fault/trap location can support
-validation.
-
-Reference-count and concurrency reports need the allocation lifecycle and
-synchronization used.
-
-Follow-up stays in the private reporting thread for triage, missing evidence, validation and
-disclosure coordination.
+Keep triage and follow-up in the private reporting thread. Maintainers retain
+findings, remediation records and verification evidence on
+`internal/restricted-history` for authorized reviewers.

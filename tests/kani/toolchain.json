@@ -1,6 +1,8 @@
 {
   "version": "0.68.0",
   "compiler": "nightly-2026-08-21",
+  "compiler_commit": "8925ea358a0f265ca61026aadc7ecc506c545cbe",
+  "compiler_signature_sha256": "db2cc5a9f9e2d69b81d9e93b99e6aaeac5a2e57bf4e314780a16a8a564f6f38e",
   "cbmc_version": "6.11.0",
   "target": "x86_64-unknown-linux-gnu",
   "archive": "https://github.com/model-checking/kani/releases/download/kani-0.68.0/kani-0.68.0-x86_64-unknown-linux-gnu.tar.gz",

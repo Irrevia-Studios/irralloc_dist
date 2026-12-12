@@ -1,131 +1,87 @@
-# Protection coverage and limits
+# What an irralloc build can check
 
-irralloc checks allocation ownership, type/interface version and applicable
-canary state before owner mutations. Canaries are reserved values that expose
-some overwrites when compared. Guard pages are inaccessible mappings around
-selected storage; quarantine delays address reuse after reclamation.
-Protection coverage depends on the allocation path,
-configuration and platform.
+irralloc validates allocation ownership, type, entry version and applicable
+tags at allocator boundaries. Coverage depends on the storage path, active
+build profile and deployment platform.
 
-## Storage mechanisms
-
-| Mechanism | Observable scope | Limit |
+| Mechanism | Checks or limits in operation | Boundary |
 | --- | --- | --- |
-| Separate metadata | User payloads and allocator state occupy different reservations. | Arbitrary process memory access or metadata corruption remains outside a safety guarantee. |
-| Slab canaries | Applicable base, slab reference-interior and checked slab-query operations validate eight trailing bytes; complete access claims select a direct-check lottery. Reclaimed shared slots carry separately keyed inactive canaries checked before release/reuse. | First byte is zero (56 random-looking bits); separate zero-padding scans cover recorded class slack. Sampled interior-size queries and deliberately cleared retirement skip the canary. Sampling has no fixed detection deadline. |
-| Zero and reuse checks | Final slab reclamation clears usable bytes; reuse can detect changed bytes. | Some freed slabs remain writable; a stale pointer after reuse has no permanent generation check. |
-| Quarantine | Delays slot, empty-slab and mapping reuse. | Counts operations and has finite configured capacity. |
-| Guarded mappings | Large allocations have inaccessible randomized neighbors. | Guards do not remove alignment padding or size rounding. |
-| Typed slabs | All interned type/entry records have separate, permanently assigned slabs and sampled pages, even when arena assignments coincide. | Same-type stale-pointer reuse remains possible; large mappings eventually unmap. |
-| Private small-type regions | Selected known identities additionally have separate permanent small-class regions. | Private virtual space is bounded; default slab segregation does not use that identity limit. |
-| Sampled pages | Eligible shared small allocations can have two inaccessible page neighbors. | Sampling is bounded and best effort. |
-| Extra references | Retired storage stays registered until final counted release. | Lost references retain memory; callers synchronize payloads and language lifetimes. |
+| Separate metadata | Allocator state lives in reservations separate from payload. | Arbitrary process access or metadata corruption remains outside the safety contract. |
+| Canaries and padding | Selected operations validate trailing tags and check recorded padding. Reuse checks the inactive tag for canaried shared slots. | Direct checks may be sampled. Sample interiors and cleared retirement have narrower read paths. |
+| Zeroing and quarantine | Default final slab reclamation clears usable bytes. Configured counts delay slot, slab and mapping reuse. | Capacity is finite. Some freed slab storage remains writable. |
+| Type/entry placement | Small slabs and sampled pages stay assigned to one record. Selected known records can also get private class reservations. | Same-type stale addresses can be reused. Ordinary large mappings can unmap. |
+| Guarded storage | Large mappings and selected sample pages have inaccessible neighbors. | Alignment and rounding can leave slack. Sampling is bounded and best effort. |
+| References | Held storage stays registered through final counted release. | Lost references can retain storage. Applications control synchronization and object lifetime. |
 
-## Shared policy and metadata access
+[Canary lifecycle](CANARIES.md) · [Allocation placement](ISOLATION.md) ·
+[Reference lifetimes](REFERENCE_COUNTS.md)
 
-On ordinary Linux, the process policy uses a memfd created with MFD_NOEXEC_SEAL
-and confirmed F_SEAL_EXEC, then sealed against growth, shrinkage and future
-writes. It has a read-only inherited mapping and a writer alias excluded from fork. Unsupported
-creation or sealing aborts. The automatically detected
-[runtime compatibility path](GVISOR.md) permits only its listed, diagnosed
-exceptions and has weaker policy-view and fork isolation.
-This does not establish resistance to arbitrary code execution in the owner.
+## Metadata and policy mappings
 
-Memory protection keys (MPK) are attempted by default. Failed key allocation or
-pkey_mprotect falls back
-to ordinary mprotect unless `CONFIG_ENFORCE_METADATA=true` requires success.
-Detected-runtime fallback reports unavailable MPK; enforced metadata failure
-reports its MPK requirement. A working key denies metadata writes outside
-allocator access scopes; those scopes are thread-local. Ordinary fallback does
-not provide the same between-call write restriction. Kernel guard advice is optional and bounded;
-PROT_NONE remains the baseline for inaccessible reservations.
+On ordinary Linux, the type-policy memfd requires `MFD_NOEXEC_SEAL` and
+`F_SEAL_EXEC`, and seals against growth, shrinking and future writable views.
+Fork inherits the read-only view and excludes the original writer. A separate
+authority page is wiped in children. Unsupported required operations abort.
+The [detected gVisor mode](GVISOR.md) allows only its listed exceptions. Its
+policy-view and raw-clone isolation contract is narrower.
 
-## Compiler and link profile
+Metadata protection keys (MPK) are attempted by default. A working key
+restricts metadata writes outside thread-local allocator access scopes.
+Opportunistic allocation or protection failure can fall back to `mprotect`.
+`CONFIG_ENFORCE_METADATA=true` requires MPK and never makes that fallback.
+Kernel guard advice can add bounded page-table markers. `PROT_NONE` provides
+the baseline inaccessible ranges. [OS call boundaries](KERNEL_API.md)
 
-Native C/C++ uses full link-time optimization (LTO), control-flow integrity
-(CFI) with normalized integers, undefined/bounds/integer
-sanitizer traps, stack guards, Control-flow Enforcement Technology (CET) entry
-instrumentation, FORTIFY_SOURCE=3,
-stack-clash protection, zero initialization of automatic variables, hidden
-visibility and no-PLT requests. Named older-language/reserved-ABI warning
-exclusions accompany `-Weverything` and default `-Werror`.
+## Compiler and binary evidence
 
-Rust uses optimization level 3, one codegen unit, release overflow checks,
-abort-only panics, PIC, stack protection, CFI integer normalization and CET.
-Rust bitcode, LLVM's serialized intermediate representation, carries deferred CFI tests into the final full-LTO Clang/LLD link.
-The converter recombines all split Rust units, preserves attached type metadata,
-protection intrinsics and module flags, checks the split ThinLTO routing
-registry's types against retained attachments, and removes that registry before
-writing a regular full-LTO summary. Rust's own earlier LTO stage
-remains disabled so native callback targets are visible when CFI is lowered.
-The final IR must contain both native and Rust definitions in the regular
-module. See [FULL_LTO.md](FULL_LTO.md). Matching core and compiler_builtins are rebuilt
-with that target profile. Host fixtures use installed std and Rust fat LTO;
-they do not establish allocator CFI coverage.
+| Boundary | Production profile |
+| --- | --- |
+| Native C/C++ | Full LTO, closed-unit CFI with integer normalization, UB/bounds/integer traps, stack guards, stack-clash protection, CET instrumentation, `_FORTIFY_SOURCE=3`, zero automatic initialization, hidden visibility and no-PLT requests. |
+| Rust target | Optimization level 3, one codegen unit, overflow checks, aborting panics, position-independent code, stack protections, normalized CFI and CET. Matching `core` and `compiler_builtins` are rebuilt. |
+| Combined link | RELRO, immediate binding, NOOPEN, nonexecutable stack, retpoline PLT, SHSTK property request, restricted exports and packed relative relocations. LLD treats warnings as errors and omits unused libraries. |
+| C++ libraries | Every C++ compile receives `_GLIBCXX_ASSERTIONS` and libc++ FAST. The optimized UB profile selects libc++ DEBUG. ABI-changing libstdc++ debug containers are excluded. |
 
-Production explicitly disables Rust UB checks, strict-init checks, extra const
-checks and debug assertions. The optimized UB test profile enables all four for
-target code, rebuilt core and host fixtures. These checks detect selected
-violations; they do not cover every form of UB or replace pointer proofs.
+Native compilation uses strict flexible-array handling, explicit
+`cfi-cast-strict`, and exactly `-fzero-call-used-regs=used`. It retains
+`-Weverything`, default `-Werror` and named compatibility exceptions.
+Compiler-generated stack-failure code can still reach the PLT. Trap
+instrumentation does not link a sanitizer runtime. Production strips private
+symbols and retains the separate fixture binary for verification.
+[Compiler flags](../build.py) · [Full-LTO conversion](FULL_LTO.md)
 
-Every C++ compile receives both standard-library settings: libstdc++
-assertions and libc++ FAST hardening, with libc++ DEBUG mode in UB tests. Application compilation and precompiled library
-routines need their own checks. `_GLIBCXX_DEBUG` containers are not enabled.
+Production omits Rust UB, strict-init, extra const and debug checks.
+The optimized UB profile enables them for target code, rebuilt core and host
+fixtures. Host fixtures use installed std and Rust fat LTO. Compiler checks
+are scoped to the compiled units. Application and precompiled library code
+needs its own instrumentation and assertions.
 
-Native array bounds use `-fstrict-flex-arrays=3`; cast CFI includes
-`cfi-cast-strict`, which is not part of Clang 23.1.6's `-fsanitize=cfi` group.
-C++ inline
-definitions have hidden visibility. Register clearing retains exactly `-fzero-call-used-regs=used`.
+## Layout and callbacks
 
-The shared DSO uses RELRO, BIND_NOW, NOOPEN, a nonexecutable stack, retpoline PLT,
-a SHSTK property request and a restricted export map. LLD treats warnings as
-errors, omits unused dependencies, uses link optimization level 3, sorts common
-symbols and packs relative relocations. The SHSTK note can be requested by the
-linker without establishing hardware enforcement. Production strips all private
-symbols; test artifacts retain them. Trap
-instrumentation does not link a sanitizer runtime. Rust panics reach the
-nonallocating tagged fatal path. A compiler-generated stack-failure edge can
-still use the PLT despite the no-PLT request.
+Private Rust structs use a recorded random layout seed. Mutexes retain
+64-byte alignment, and protected state/policy pages retain 4096-byte
+alignment. Public descriptors, tokens, status and stats structures retain
+their C layouts. Mapped structures still require valid zero bit patterns,
+checked extents and aligned strides. Private ELF fixture metadata records
+compiled policy offsets. [Unsafe operation boundaries](UNSAFE.md)
 
-## Internal Rust layout
+One private C++ wrapper permits the documented application `new_handler`
+call across the closed-unit instrumentation boundary. That callback call
+site is exempt from indirect-call CFI and the function sanitizer. Other
+native checks remain active. Handlers keep their C++ signature, and
+exceptions unwind in C++ only. Native fixtures check throwing and
+returning handlers and the expected trap outside the exemption.
+Cross-DSO CFI is unsupported. [Native adapter](../native/new.cpp)
 
-Internal sampling, region/quarantine, domain, metadata pool, allowance registry,
-RNG and state structs use Rust representation with the build's recorded random
-layout seed. Mutexes retain 64-byte alignment; read-only state and policy pages
-retain 4096-byte alignment. Page size comes from alignment rather than manually
-sized padding around reordered fields. Public descriptors, tokens, status and
-mallinfo records keep their C representation; transparent wrappers stay transparent.
+## Deployment evidence
 
-Pool records assert alignment within the pool's eight-byte allocation rule.
-Region tables use the compiled Region size for strides and capacity. Zero-filled
-mapping initialization still requires every field's zero bit pattern to be valid;
-field order provides no exception to that requirement. Private ELF metadata records
-policy offsets for fixtures. It is localized by the export map and its symbols
-are stripped from production. Layout randomization does not validate pointers.
+CET instructions and the SHSTK ELF note describe the binary. Active
+shadow-stack and branch enforcement depend on CPU, kernel and loader
+policy. MPK requires working keys and kernel support. LA57 placement
+requires an active five-level userspace address space. A model, a
+startup-rejection test and a test of the active hardware path each have a
+different observable scope.
 
-## Native callback boundary
-
-An application's new_handler can belong to code with a different instrumentation
-policy. One private C++ wrapper exempts that callback from indirect-call CFI and
-the function sanitizer. Other native checks remain enabled. The callback must
-still satisfy the C++ new_handler contract. Exceptions stay in C++ and do not
-unwind through Rust. The verifier exercises instrumented throwing and returning
-handlers and requires an incompatible application call to trap outside this
-boundary; this does not establish that every valid instrumented handler would
-otherwise trap.
-Cross-DSO CFI is unsupported; uninstrumented external code lies outside the
-allocator's combined compilation unit.
-
-## Evaluation limits
-
-Compiler CET instructions do not prove hardware shadow-stack or indirect-branch
-enforcement. MPK success requires compatible CPU/kernel exposure. LA57 pointer
-placement requires an active five-level address space. The test boundaries
-are described in [VERIFICATION.md](VERIFICATION.md).
-
-irralloc does not make unsafe programs memory-safe or guarantee the safety of
-every operation. Rust, sanitizer checks and successful tests do not establish
-comparative security superiority or formal correctness. Foreign pointer validity,
-payload synchronization and C++ object lifetime remain caller obligations.
-Allocator operations are not async-signal-safe. See [UNSAFE.md](UNSAFE.md) and
-[security.md](../security.md).
+Foreign pointers must be valid, payload access synchronized and C++ object
+lifetimes managed by the caller. Arbitrary signal-handler reentry is outside
+the allocation contract. Results apply to the tested revision and configuration.
+[Verification coverage](VERIFICATION.md) · [Private reporting](../security.md)

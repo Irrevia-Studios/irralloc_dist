@@ -1,4 +1,4 @@
-//! Interpreter-only OS model. Never compiled into the allocator library.
+//! OS model for standalone verification harnesses.
 //!
 //! Page state and extents are checked, but there are no real kernel mappings,
 //! protections, MPK or remaps here. Stored allocation provenance permits strict
@@ -99,6 +99,12 @@ pub fn mapping(size: usize) -> usize {
     if pointer.is_null() {
         handle_alloc_error(layout);
     }
+    // SAFETY: this page-aligned host allocation is still private. Modeled
+    // pages begin inaccessible and are unpoisoned when granted access.
+    #[cfg(feature = "asan-checks")]
+    unsafe {
+        crate::asan::set_accessible(pointer, size, false);
+    }
     let base = pointer.addr();
     assert!(
         MAPPINGS
@@ -170,6 +176,12 @@ pub fn protect(address: usize, size: usize, protection: i32) -> bool {
         assert_ne!(*page, 2);
         *page = u8::from(protection == RW);
     }
+    // SAFETY: the mapping lock serializes shadow updates to these checked pages.
+    #[cfg(feature = "asan-checks")]
+    unsafe {
+        let pointer = mapping.pointer.load(Ordering::Relaxed).wrapping_add(offset);
+        crate::asan::set_accessible(pointer, size, protection == RW);
+    }
     drop(mappings);
     true
 }
@@ -205,10 +217,34 @@ pub fn purge(address: usize, size: usize) {
             .all(|&p| p != 2)
     );
     let pointer = mapping.pointer.load(Ordering::Relaxed).with_addr(address);
-    drop(mappings);
-    // SAFETY: the model's mapping owns this checked extent; production callers
-    // retain no user/metadata borrow when requesting physical discard.
-    unsafe { pointer.write_bytes(0, size) };
+    #[cfg(feature = "asan-checks")]
+    {
+        for (index, &state) in mapping.pages[offset / PAGE..(offset + size) / PAGE]
+            .iter()
+            .enumerate()
+        {
+            let page = pointer.wrapping_add(index * PAGE);
+            // SAFETY: purge models a kernel discard that can zero an
+            // inaccessible page. The checked whole page remains owned by this
+            // mapping and the lock protects the temporary shadow update.
+            unsafe {
+                if state == 0 {
+                    crate::asan::set_accessible(page, PAGE, true);
+                }
+                page.write_bytes(0, PAGE);
+                if state == 0 {
+                    crate::asan::set_accessible(page, PAGE, false);
+                }
+            }
+        }
+    }
+    #[cfg(not(feature = "asan-checks"))]
+    {
+        drop(mappings);
+        // SAFETY: the model's mapping owns this checked extent; production callers
+        // retain no user/metadata borrow when requesting physical discard.
+        unsafe { pointer.write_bytes(0, size) };
+    }
 }
 pub fn unmap(address: usize, size: usize) {
     if size == 0 {
@@ -221,6 +257,13 @@ pub fn unmap(address: usize, size: usize) {
     for page in &mut mapping.pages[offset / PAGE..(offset + size) / PAGE] {
         assert_ne!(*page, 2);
         *page = 2;
+    }
+    // SAFETY: the model retains host backing until cleanup. Serialize
+    // poisoning the checked pages under the mapping lock.
+    #[cfg(feature = "asan-checks")]
+    unsafe {
+        let pointer = mapping.pointer.load(Ordering::Relaxed).wrapping_add(offset);
+        crate::asan::set_accessible(pointer, size, false);
     }
     drop(mappings);
 }

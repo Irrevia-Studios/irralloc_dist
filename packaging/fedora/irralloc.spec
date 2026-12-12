@@ -6,7 +6,7 @@
 %bcond_without tests
 
 Name:           irralloc
-Version:        1.0.0
+Version:        1.0.1
 Release:        1%{?dist}
 Summary:        Type-segregated allocator with native C and C++ interfaces
 License:        MIT AND (Apache-2.0 WITH LLVM-exception) AND Unicode-3.0

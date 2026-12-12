@@ -5,7 +5,8 @@ from elf_layout import read_layout
 from full_lto import convert_archive, inspect_link, prepare_link
 from toolchain import configure_tools, command_tools
 from process_policy import build_timeout, decoded_output
-from hardening import TARGET, NORMALIZE, LINK_FLAGS, polly_flags, configure_rust, cxx_assertion_flags
+from hardening import (TARGET, NORMALIZE, LINK_FLAGS, polly_flags, configure_rust,
+                       cxx_assertion_flags, native_bounds_safety_flags)
 ROOT=pathlib.Path(__file__).resolve().parent
 OUT=pathlib.Path(os.environ.get('BUILD_DIR',str(ROOT/'build'))).resolve()
 OUT.mkdir(parents=True,exist_ok=True)
@@ -31,11 +32,11 @@ cc=env['CC']
 cxx=env.get('CXX','clang++')
 records=[]
 known=set(__import__('re').findall(r'\("([A-Z_]+)",', (ROOT/'build.rs').read_text()))
-known.update(('WERROR','NATIVE','CXX_ALLOCATOR','RUST_UB_CHECKS','POLLY'))
+known.update(('WERROR','NATIVE','CXX_ALLOCATOR','RUST_UB_CHECKS','POLLY','BOUNDS_SAFETY'))
 for key,value in env.items():
     if key.startswith('CONFIG_') and key[7:] not in known:
         raise SystemExit('Unsupported configuration option: '+key)
-for key in ('WERROR','NATIVE','CXX_ALLOCATOR','RUST_UB_CHECKS','POLLY'):
+for key in ('WERROR','NATIVE','CXX_ALLOCATOR','RUST_UB_CHECKS','POLLY','BOUNDS_SAFETY'):
     if env.get('CONFIG_'+key,'false' if key=='RUST_UB_CHECKS' else 'true') not in ('true','false'):
         raise SystemExit('CONFIG_'+key+' must be true/false')
 if env.get('CONFIG_CANARY_BACKEND', 'siphash') not in ('siphash', 'chacha', 'xor'):
@@ -59,13 +60,14 @@ if profile_dir:
                      '-mllvm', '-disable-vp']
 (OUT/'hardening.json').write_text(json.dumps({'target':TARGET,'rust_flags':rust_flags,
     'rustc_bootstrap':env.get('RUSTC_BOOTSTRAP'),'native_integer_normalization':NORMALIZE},indent=2)+'\n')
-def run(cmd,run_env=None):
+def run(cmd,run_env=None,*,source=None,required=True):
     selected=env if run_env is None else run_env
     cmd=command_tools(cmd,selected)
     start=time.monotonic()
     deadline=build_timeout(selected)
     try:
-        result=subprocess.run(cmd,cwd=ROOT,env=selected,text=True,capture_output=True,timeout=deadline)
+        result=subprocess.run(cmd,cwd=ROOT,env=selected,text=True,input=source,
+            capture_output=True,timeout=deadline)
     except subprocess.TimeoutExpired as error:
         records.append(dict(command=cmd,returncode=None,timed_out=True,timeout_seconds=deadline,
             stdout=decoded_output(error.stdout),stderr=decoded_output(error.stderr),seconds=time.monotonic()-start))
@@ -73,9 +75,9 @@ def run(cmd,run_env=None):
         raise SystemExit('Build command timed out after '+str(deadline)+' seconds: '+shlex.join(cmd)) from error
     records.append({'command':[str(v) for v in cmd],'returncode':result.returncode,'stdout':result.stdout,'stderr':result.stderr,'seconds':time.monotonic()-start})
     (OUT/'build-results.json').write_text(json.dumps(records,indent=2)+'\n')
-    if result.returncode:
+    if required and result.returncode:
         print(result.stdout+result.stderr,file=sys.stderr);sys.exit(result.returncode)
-    if result.stderr: print(result.stderr,file=sys.stderr,end='')
+    if required and result.stderr: print(result.stderr,file=sys.stderr,end='')
     return result
 for compiler in (cc,cxx):
     if 'clang' not in run([compiler,'--version']).stdout.lower():
@@ -105,11 +107,24 @@ rust_flags=rebuild(env,OUT,run)
 (OUT/'hardening.json').write_text(json.dumps({'target':TARGET,'rust_flags':rust_flags,
     'rustc_bootstrap':env.get('RUSTC_BOOTSTRAP'),'native_integer_normalization':NORMALIZE},indent=2)+'\n')
 run(['cargo','build','--release','--frozen','--target',TARGET,'--target-dir',OUT/'rust'])
-for source,output,extras in [
-    ('native/abi.c','abi.o',[]),('native/new.cpp','new.o',[])]:
-    cpp=source.endswith('.cpp')
-    if cpp: extras += [*cxx_assertion_flags(env),'-fvisibility-inlines-hidden']
-    run([cxx if cpp else cc,'-std=c++17' if cpp else '-std=c23',*flags,*extras,'-c',ROOT/source,'-o',OUT/output])
+native_bounds = {}
+for language, compiler, standard, source, output, extras in [
+    ('c', cc, 'c23', 'native/abi.c', 'abi.o', []),
+    ('c++', cxx, 'c++17', 'native/new.cpp', 'new.o',
+     [*cxx_assertion_flags(env), '-fvisibility-inlines-hidden']),
+]:
+    compile_flags = [compiler, '-std=' + standard, *flags, *extras]
+
+    def accepts(candidate):
+        probe = run([*compile_flags, *candidate, '-Werror', '-x', language,
+                     '-c', '-', '-o', os.devnull],
+                    source='typedef int irralloc_bounds_safety_probe;\n', required=False)
+        return probe.returncode == 0
+
+    bounds = (native_bounds_safety_flags(language, accepts)
+              if env.get('CONFIG_BOUNDS_SAFETY', 'true') == 'true' else [])
+    native_bounds[language] = bounds
+    run([*compile_flags, *bounds, '-c', ROOT/source, '-o', OUT/output])
 archive=convert_archive(OUT/'rust'/TARGET/'release/libirralloc_rust.a',OUT/'full-lto',env)
 production=env.get('CONFIG_RUST_UB_CHECKS','false')=='false'
 linked=OUT/('libirralloc.test.so' if production else 'libirralloc.so')
@@ -128,7 +143,7 @@ if production:
 (OUT/'layout.json').write_text(json.dumps(read_layout(linked,env),indent=2)+'\n')
 (OUT/'native-policy.json').write_text(json.dumps({'flags':flags,'link_flags':LINK_FLAGS,
     'polly_link_flags':polly_flags(env,link=True),'production_strip_all':production,
-    'private_symbols':str(linked)},indent=2)+'\n')
+    'private_symbols':str(linked),'bounds_safety_flags':native_bounds},indent=2)+'\n')
 (OUT/'configuration.json').write_text(json.dumps({k:v for k,v in env.items() if k.startswith('CONFIG_')},indent=2)+'\n')
 (OUT/'profiling.json').write_text(json.dumps({'directory': profile_dir,
     'kind': 'llvm-ir' if profile_dir else None, 'atomic_counters': bool(profile_dir),

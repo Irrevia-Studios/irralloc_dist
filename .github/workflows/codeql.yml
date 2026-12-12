@@ -1,0 +1,76 @@
+name: CodeQL
+'on':
+  push:
+    branches:
+    - master
+permissions: {}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  availability:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'Irrevia-Studios/irralloc_dist' && github.actor != 'dependabot[bot]'
+      && github.event.deleted == false
+    name: Check code scanning availability
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      security-events: read
+    outputs:
+      available: ${{ steps.check.outputs.available }}
+    steps:
+    - name: Check access to the code scanning API
+      id: check
+      env:
+        GH_TOKEN: ${{ github.token }}
+      shell: bash
+      run: |-
+        # GitHub reports an empty analysis history as "no analysis found".
+        if result=$(gh api --silent "repos/$GITHUB_REPOSITORY/code-scanning/analyses?per_page=1" 2>&1) ||
+           [[ "$result" == *'no analysis found (HTTP 404)'* ]]; then
+          echo 'available=true' >> "$GITHUB_OUTPUT"
+        elif [[ "$result" == *'must be enabled for this repository to use code scanning. (HTTP 403)'* ]]; then
+          echo '::notice::GitHub Code Security must be enabled to scan this private repository.'
+        else
+          printf '%s\n' "$result" >&2
+          exit 1
+        fi
+  analyze:
+    needs: availability
+    if: needs.availability.outputs.available == 'true'
+    name: Analyze ${{ matrix.language }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [rust, c-cpp, python, actions]
+    env:
+      CODEQL_OVERLAY_DATABASE_MODE: none
+      # Rust source extraction may run build scripts on the runner's toolchain.
+      RUSTC_WRAPPER: ''
+    steps:
+    - name: Check out trusted master push
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 1
+        persist-credentials: false
+        clean: true
+        submodules: false
+        lfs: false
+    - name: Initialize CodeQL
+      uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      with:
+        languages: ${{ matrix.language }}
+        build-mode: none
+        config-file: ./.github/codeql/codeql-config.yml
+        dependency-caching: false
+    - name: Analyze and upload results
+      uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      with:
+        category: /language:${{ matrix.language }}

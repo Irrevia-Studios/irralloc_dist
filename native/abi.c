@@ -35,14 +35,18 @@ static _Thread_local void *bootstrap_state
     __attribute__((tls_model("initial-exec")));
 void *irralloc_bootstrap_state_get(void) { return bootstrap_state; }
 void irralloc_bootstrap_state_set(void *state) { bootstrap_state = state; }
-IRRALLOC_PUBLIC void *malloc(size_t n) { return irralloc_malloc(n); }
-IRRALLOC_PUBLIC void *calloc(size_t a, size_t b) {
+IRRALLOC_PUBLIC void *IRRALLOC_SIZED_BY_OR_NULL(n) malloc(size_t n) {
+  return irralloc_malloc(n);
+}
+IRRALLOC_PUBLIC void *IRRALLOC_SIZED_BY_OR_NULL(IRRALLOC_ARRAY_BYTES(a, b))
+    calloc(size_t a, size_t b) {
   return irralloc_calloc(a, b);
 }
-IRRALLOC_PUBLIC void *realloc(void *p, size_t n) {
+IRRALLOC_PUBLIC void *IRRALLOC_SIZED_BY_OR_NULL(n) realloc(void *p, size_t n) {
   return irralloc_realloc(p, n);
 }
-IRRALLOC_PUBLIC void *reallocarray(void *p, size_t a, size_t b) {
+IRRALLOC_PUBLIC void *IRRALLOC_SIZED_BY_OR_NULL(IRRALLOC_ARRAY_BYTES(a, b))
+    reallocarray(void *p, size_t a, size_t b) {
   return irralloc_reallocarray(p, a, b);
 }
 IRRALLOC_PUBLIC void free(void *p) { irralloc_free(p); }
@@ -52,17 +56,32 @@ IRRALLOC_PUBLIC void free_sized(void *p, size_t n) {
 IRRALLOC_PUBLIC void free_aligned_sized(void *p, size_t a, size_t n) {
   irralloc_free_aligned_sized(p, a, n);
 }
-IRRALLOC_PUBLIC void *aligned_alloc(size_t a, size_t n) {
+IRRALLOC_PUBLIC void *IRRALLOC_SIZED_BY_OR_NULL(n)
+    aligned_alloc(size_t a, size_t n) {
   return irralloc_aligned_alloc(a, n);
 }
+/* The libc declarations carry raw ABI pointers. These adapters forward them
+ * for allocator-side validation without accessing caller buffer storage. */
+#ifdef __clang__
+#pragma clang unsafe_buffer_usage begin
+#endif
 IRRALLOC_PUBLIC int posix_memalign(void **p, size_t a, size_t n) {
   return irralloc_posix_memalign(p, a, n);
 }
-IRRALLOC_PUBLIC void *memalign(size_t a, size_t n) {
+#ifdef __clang__
+#pragma clang unsafe_buffer_usage end
+#endif
+IRRALLOC_PUBLIC void *IRRALLOC_SIZED_BY_OR_NULL(n)
+    memalign(size_t a, size_t n) {
   return irralloc_aligned_alloc(a, n);
 }
-IRRALLOC_PUBLIC void *valloc(size_t n) { return irralloc_valloc(n); }
-IRRALLOC_PUBLIC void *pvalloc(size_t n) { return irralloc_pvalloc(n); }
+IRRALLOC_PUBLIC void *IRRALLOC_SIZED_BY_OR_NULL(n) valloc(size_t n) {
+  return irralloc_valloc(n);
+}
+IRRALLOC_PUBLIC void *IRRALLOC_SIZED_BY_OR_NULL(IRRALLOC_PAGE_ROUNDED_BYTES(n))
+    pvalloc(size_t n) {
+  return irralloc_pvalloc(n);
+}
 IRRALLOC_PUBLIC size_t malloc_usable_size(void *p) {
   return irralloc_malloc_usable_size(p);
 }
@@ -82,7 +101,11 @@ IRRALLOC_PUBLIC struct mallinfo2 mallinfo2(void) {
 /* FILE output can cancel. Keep cancellation disabled while Rust owns the
  * formatting frames, then restore the caller's state only after they return.
  * Pending asynchronous cancellation can unwind through this native frame.
+ * FILE pointers are opaque libc handles and are only forwarded here.
  */
+#ifdef __clang__
+#pragma clang unsafe_buffer_usage begin
+#endif
 IRRALLOC_PUBLIC int irralloc_malloc_info(int options, FILE *stream) {
   int previous, result, saved_errno;
   if (pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &previous) != 0)
@@ -99,3 +122,6 @@ IRRALLOC_PUBLIC int malloc_info(int a, FILE *p) {
     return EINVAL;
   return irralloc_malloc_info(a, p);
 }
+#ifdef __clang__
+#pragma clang unsafe_buffer_usage end
+#endif

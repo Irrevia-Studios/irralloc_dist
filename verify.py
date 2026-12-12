@@ -3,7 +3,7 @@
 import argparse, ctypes, json, os, pathlib, signal, struct, subprocess, sys, time, shutil, shlex
 from elf_layout import allocated_sections, read_layout, fixture_defines
 from full_lto import convert_archive
-from toolchain import configure_tools, command_tools
+from toolchain import configure_tools, command_tools, libcxx_runtime
 from process_policy import decoded_output, limit_core_dumps
 from validation import completed_configuration, require
 from hardening import TARGET, NORMALIZE, host_rust_flags, configure_rust, cxx_assertion_flags, configuration_environment
@@ -105,7 +105,11 @@ def compile_fixture(cc,name,cpp=False,shared=False,link=True,variant='',extra_fl
     if shared:cmd+=['-shared','-fPIC']
     else:cmd+=['-fPIE','-pie']
     cmd+=[source]
-    if link:cmd+=[LIB,'-Wl,-rpath,'+str(OUT),'-lpthread','-ldl']
+    if link:
+        cmd += [LIB, '-Wl,-rpath,' + str(OUT), '-lpthread', '-ldl']
+        if cc == env['EXTERNAL_GCC'] and env.get('IRRALLOC_CXX_STDLIB') == 'libc++':
+            # GNU ld needs this search path for libc++abi's libunwind dependency.
+            cmd += ['-Wl,-rpath-link,' + str(libcxx_runtime(env))]
     cmd+=['-o',target];run(cmd,label='compile '+name+' '+pathlib.Path(cc).name);return target
 cc=env.get('CC','clang');cxx=env.get('CXX','clang++')
 contracts=compile_fixture(cc,'contracts')
@@ -294,6 +298,37 @@ consumer=compile_fixture(cc,'consumer',link=False)
 run([consumer],extra_env={'LD_PRELOAD':str(LIB)},label='uninstrumented standard API preload')
 legacy=compile_fixture('gcc','legacy_alloc',link=False)
 run([legacy],extra_env={'LD_PRELOAD':str(LIB)},label='GCC preload valloc/pvalloc, rounding, overflow and errno')
+for compiler in (cc, env['EXTERNAL_GCC']):
+    name = pathlib.Path(compiler).name
+    typed_object_size = compile_fixture(compiler, 'typed_object_size', extra_flags=('-D_FORTIFY_SOURCE=3',))
+    run([typed_object_size], label=f'{name} generic and typed static and dynamic allocation sizes')
+    run([typed_object_size, 'generic-overflow'], expected=-signal.SIGABRT,
+        diagnostic='buffer overflow detected',
+        label=f'{name} fortify rejects oversized generic allocation copy')
+    run([typed_object_size, 'overflow'], expected=-signal.SIGABRT, diagnostic='buffer overflow detected',
+        label=f'{name} fortify rejects oversized typed allocation copy')
+native_policy = json.loads((OUT/'native-policy.json').read_text())
+for language, compiler, standard, extra in [
+    ('c', cc, 'c17', []),
+    ('c++', cxx, 'c++17', cxx_assertion_flags(env)),
+]:
+    bounds = native_policy.get('bounds_safety_flags', {}).get(language, [])
+    if not bounds:
+        continue
+    fixture = FIX/('bounds-safety-' + language)
+    run([compiler, '-std=' + standard, '-O2', '-Wall', '-Wextra',
+         '-fsanitize=integer', '-fsanitize-trap=all', *extra, *bounds,
+         '-I', ROOT/'include', '-fPIE', '-pie', '-x', language,
+         ROOT/'tests/bounds_safety.c', '-x', 'none', LIB, '-Wl,-rpath,' + str(OUT),
+         '-o', fixture], label='compile allocation bounds fixture ' + language)
+    outcome = run([fixture], label='allocation bounds fixture ' + language).strip()
+    if outcome == 'allocation bounds instrumentation unavailable':
+        continue
+    require(outcome == 'allocation bounds checked', 'Unexpected bounds fixture output: ' + outcome)
+    run([fixture, 'overflow'], expected=-signal.SIGILL,
+        label='bounds safety traps a one-past allocation write ' + language)
+    run([fixture, 'overflow', 'out'], expected=-signal.SIGILL,
+        label='bounds safety rejects excess output capacity ' + language)
 shim=compile_fixture(cc,'fault_shim',shared=True,link=False)
 run([policy,'protect-failure'],expected=-signal.SIGABRT,
     diagnostic='failed to establish required memory protection',

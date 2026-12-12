@@ -1,148 +1,126 @@
-# Continuous integration
+# GitHub Actions scope
 
-GitHub Actions runs four workflows on `master` pushes in each repository.
-Results identify the tested revision and scope. Native suites exercise the
-compiled library. Miri interprets Rust bookkeeping with modeled OS boundaries.
+Six independent workflows run on trusted `master` pushes. Use the workflow
+name, repository and tested commit when reading a result. The guards reject
+branch deletions and repository mismatches. Public snapshot workflows also
+reject Dependabot actors. Ordinary work branches do not trigger these runs.
 
-Each job requires a push to its repository and branch. The guards exclude
-branch deletions and, in the distribution repository, Dependabot pushes.
-
-| Workflow | Executed scope |
+| Workflow | Observable result |
 | --- | --- |
-| Distribution CI | Arch Linux, Fedora, Debian and Ubuntu official containers; development checks, integer oracles, production and optimized undefined-behavior (UB) profiles, license staging, native recipe builds and installed-package smoke checks |
-| Native test suite | Full package check driver, including the nineteen-profile matrix, libc++ profiles, C++ replacement-disabled checks, link-time optimization (LTO), control-flow integrity (CFI) controls and Polly probes |
-| Miri bookkeeping checks | Pinned nightly, both borrow models with 64 seeds, two positive traces and six expected-UB rejections; modeled OS/state/futex boundaries |
-| Clippy and formatting | Matching pinned Clippy with all five groups denied for the allocator's three canary selections and the Rust adapter; Rustfmt and clang-format checks for owned sources and standalone fixtures |
+| [Distribution CI](../.github/workflows/distros.yml) | Arch Linux, Fedora 45, Debian trixie and Ubuntu 26.04 containers. Development checks, integer oracles, production and optimized UB, staged notices, native package build, installation and consumer smoke. |
+| [Native test suite](../.github/workflows/native.yml) | Full package driver with nineteen native profiles, libc++ profiles, global C++ replacements disabled in a separate run, LTO/CFI controls and Polly probes. |
+| [Clippy and formatting](../.github/workflows/lint.yml) | All five owned Clippy groups for three canary selections and the Rust adapter. Rustfmt and clang-format for owned code and standalone fixtures. |
+| [Miri bookkeeping checks](../.github/workflows/miri.yml) | Separate Stacked Borrows and Tree Borrows jobs, 64 seeds each, two positive traces and six expected-UB rejections across the workflow. |
+| [Allocator code verification](../.github/workflows/verification.yml) | Independent AddressSanitizer and LeakSanitizer, ThreadSanitizer, routine Kani and locked Loom jobs. |
+| [CodeQL](../.github/workflows/codeql.yml) | Security, maintainability and reliability queries for Rust, C/C++, Python and GitHub Actions, when code scanning is available. |
 
-Actions and container images are pinned by commit or digest. Jobs use hosted
-runners and checkout credentials that are not persisted. Build jobs have only
-read-only contents permission. The separate release publisher has contents-write
-permission; its built-in token is scoped to that step and never
-passed into a distro container. No container is built or published. Job deadlines
-and per-workflow concurrency bound execution.
+The native jobs use the compiled allocator. Miri imports bookkeeping with
+modeled OS/state/futex behavior. The sanitizer jobs use dedicated
+fixtures. Actual coverage depends on the compiler, runtime and
+hardware exercised. [Verification guide](VERIFICATION.md)
 
-Every job starts from fresh toolchain, Cargo and build directories. No cache
-restore or save action is used. Incremental compilation, compiler caches and
-package-manager download retention are disabled. Compiler archives are checked
-before extraction: Rust component hashes come from a signature-verified release
-manifest, and LLVM uses the pinned SHA-256 in the official toolchain profile.
-The Rust public release key used for verification is retained at
-`.github/ci/rust-release-key.asc` with the active bootstrap sources.
-Native tools are checked again by the executable/source hash selector.
-The LLVM zstd decoder permits the release archive's 1 GiB window explicitly.
-Only the pinned native tools, their link targets, headers, Clang resources and
-platform runtimes are extracted. Unused tools and static SDK libraries are
-excluded to fit hosted-runner disks; component archives are removed after use.
-Subprocess failures retain their stdout/stderr diagnostics. A job-local Git
-config trusts only the exact checkout path across container ownership changes.
-Bootstrap regression fixtures check the decoder, ownership boundary and errors
-before compiler installation.
+## Jobs and toolchain inputs
 
-Before starting containers, the disposable hosted VM sets
-`kernel.core_pattern=core` and verifies that it is a regular file pattern.
-Every container sets a zero core limit before package installation or tests.
-Linux honors that limit for regular core files, so deliberate fatal-signal
-fixtures cannot start the host's pipe collector. This is an ephemeral VM
-setting, separate from repository Actions settings. The policy preserves the
-native fixtures' normal loader behavior, sanitizer checks, expected signals
-and timeouts.
+Actions are pinned by commit and official images by digest. The only host bind
+mount is the checkout. The container bootstrap applies a fixed environment
+allowlist, `no-new-privileges`, and no persisted checkout credentials, host
+credential directories or Docker socket. The native suite limits the container
+to 1.5 CPUs, 6 GiB of memory and no additional swap to leave resources for
+the hosted VM and daemon. Workflows cancel superseded runs and retain
+separate deadlines. [Container driver](../.github/ci/container.py)
 
-The checked-out workspace is the only host bind mount. Containers receive a
-fixed environment allowlist, without checkout credentials, host credential
-directories or the Docker socket. They run with `no-new-privileges`, without
-privileged mode. The shared runner validates official image names and digests,
-installs prerequisites, verifies fresh toolchains and propagates suite failures.
-Structured JSON reports expose bounded nested-fixture output for diagnosis.
-Release and optimized-UB configurations remain separate.
+Allocator build and test jobs start with fresh build, Cargo and toolchain
+directories. No cache restore/save action is used, and incremental build and
+compiler caches are disabled. The bootstrap requires a SHA-256 pin for
+downloaded `.asc` and `.sig` files. It checks each Rust manifest signature
+against its pin before passing it to GnuPG, verifies the manifest with the
+pinned Rust release key, then checks component hashes before extraction.
+LLVM uses its pinned archive hash.
+The bootstrap extracts required tools, links, headers, Clang resources and
+platform runtimes. The LLVM zstd decoder explicitly allows the archive's 1 GiB
+window. The selector validates installed tool and source hashes. Regressions
+exercise bootstrap and timeout handling. A job-local Git config trusts only
+the checked-out path across container ownership changes.
+[Toolchain bootstrap](../.github/ci/toolchain.py)
 
-The lint workflow runs independently of the native matrix. It uses the shared
-fresh-container bootstrap and has a 20-minute deadline. Its driver is
-`python3 tests/lint_check.py --output builds/ci-lint`. Clippy selects the library
-targets explicitly: standalone files under `tests/` use custom drivers, not
-Cargo's integration-test harness. Formatting checks include those fixtures and
-the primitive and wrapper manifests; vendored implementations are not formatted.
-Each Clippy configuration has a separate fresh target directory. Existing
-source-local lint exceptions retain their reasons; diagnostics are not disabled
-to make the job pass. This job does not run the native matrix or Miri.
+The hosted VM sets `kernel.core_pattern=core` before container startup.
+Containers set the core limit to zero before package installation and test
+execution. The regular file pattern lets the limit prevent startup of a
+piped host collector during deliberate fatal-signal tests. The native driver
+also applies a mapping filter. Those are distinct controls.
+[Linux core files](https://man7.org/linux/man-pages/man5/core.5.html)
 
-Native drivers also retain their zero file limit and Linux mapping filter.
-The filter alone excludes pages but cannot stop a pipe collector from starting.
-Linux documents this difference and collector-related process reaping in
-[core(5)](https://man7.org/linux/man-pages/man5/core.5.html).
+The lint driver selects explicit library targets and checks custom fixture
+formatting. Miri retains bounded diagnostic excerpts with full-stream hashes.
+The thread sanitizer rebuilds std offline from signed rust-src. Kani uses a
+checksum-pinned release and matching signed nightly. Loom fetches its locked
+graph in a dedicated Cargo home and runs the schedules offline.
+[Lint driver](../tests/lint_check.py) · [Interpreter limits](MIRI.md)
 
-The two Miri borrow models run in independent matrix jobs, each with fresh
-tooling and 64 seeds. Both jobs must succeed for the workflow to pass.
+## Code scanning
 
-Miri retains bounded diagnostic excerpts and full-stream hashes; full trace
-streams are not retained or uploaded. Results apply to the bookkeeping harness,
-not the native DSO or actual kernel and hardware protection paths.
+CodeQL uses the `security-and-quality` query suite and excludes `vendor/` in its
+source scan configuration. The C/C++ extractor infers compiler flags and
+include paths. The Rust extractor can run Cargo build scripts on the runner's
+toolchain. The allocator build and runtime checks use their own pinned drivers.
+[Scan configuration](../.github/codeql/codeql-config.yml) · [CodeQL build options](https://docs.github.com/en/code-security/reference/code-scanning/codeql/build-options-for-compiled-languages)
 
-Workflow configuration does not establish hosted-run success. Distro execution
-requires the corresponding container and package repositories to be available.
-Hardware-dependent tests retain their existing fallback or startup-rejection
-scope. The compiler and source requirements remain in [BUILD.md](BUILD.md).
+The workflow supplies advanced setup. GitHub Code Security is required in the
+private repository. The availability job checks the code scanning API with read
+access. When GitHub reports that Code Security is disabled, the workflow
+records a notice and skips analysis. Each language job uploads its own results
+with `security-events: write`.
+[GitHub code scanning setup](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configuring-advanced-setup-for-code-scanning)
 
-## Native package releases
+## Package publication
 
-Distribution CI invokes the existing root `PKGBUILD` with `makepkg`,
-`packaging/fedora/irralloc.spec` with `rpmbuild`, and `debian/rules` through
-`dpkg-buildpackage` for Debian and Ubuntu. Each build uses a fresh archive of the
-exact checked-out commit and the verified upstream compilers. Recipe-level full
-native checks are skipped here because the Native test suite workflow runs them.
-Distro production/UB checks still run, and each resulting package is installed by its native package manager and smoke-tested in its
-container. Compiler prerequisites are supplied by the verified toolchain rather
-than makepkg/RPM dependency resolution.
+Build and check jobs have read-only contents access. The separate release
+publisher has contents-write access and receives its short-lived token after
+the package-job boundary. The distro containers receive no publishing token.
 
-Private CI compares vendor trees and patch paths against the recorded Git
-objects and records signature results. The exporter repeats those checks in
-the private checkout and writes the verified vendor tree hash in the
-distribution repository's SHA-256 object format. Public native
-and distro jobs verify that hash and the checked-out files before running the
-source checks in source-archive mode.
+Distribution CI builds from an archive of the exact commit with verified
+upstream compilers. It runs development checks, integer oracles, production
+and optimized UB in each distro. Recipe-level full check hooks are omitted in
+those packaging runs because the Native workflow runs the full driver. Each
+package is installed with its native package manager and smoke-tested.
+[Package scope](DISTRO_PACKAGES.md) · [CI package driver](../.github/ci/packages.py)
 
-Release artifacts contain packages, SHA-256 manifests and provenance records.
-Full native and Miri logs stay in CI. Publication requires all four distro
-jobs to pass. The publisher checks asset provenance and requires `master` to
-still point to the tested commit. It has a 15-minute limit and makes no
-polling calls. Native and Miri run independently.
+Private development checks compare vendor objects and applied patch paths and
+record historical signatures. The public exporter checks them in the private
+checkout and records the exported vendor tree in the public repository's
+SHA-256 format. Public workflows that use the vendor source check verify
+the installed tree against that value. Source-only archives retain their
+other development checks.
 
-The publisher uploads all twelve assets to a draft and verifies them before
-publishing. Packages are unsigned. Private prerelease tags include the source
-SHA, run ID and attempt. Public titles and tags are `v` plus the library version
-in `Cargo.toml`. The publisher preserves existing releases and the
-latest-release selection. An interrupted upload can leave a draft.
+Publication requires four passing distro jobs for the same source. The
+publisher checks the package names, checksums, provenance and that `master`
+still points to the tested commit. It verifies all twelve assets on a draft
+before publication. Private tags contain source SHA, run ID and attempt.
+Public tags are `v` plus the manifest version. Packages are unsigned.
+An interrupted upload may leave a draft. Native and Miri execute independently
+of this package publication gate.
+[Publisher](../.github/ci/publish.py)
 
-## Dependency update proposals
+## Verify a Dependabot proposal
 
-Private Dependabot checks GitHub Actions references weekly. It targets
-`master` and excludes `vendor/**` and `verification/**`. CI validates updates
-when they reach `master`. The public snapshot excludes Dependabot
-configuration. Public release requires Dependabot disabled in the distribution
-repository settings.
-
-## Dependabot merge verification
+Private Dependabot checks GitHub Actions weekly on `master`, excluding
+`vendor/**` and `verification/**`. Public snapshots omit its configuration
+and require Dependabot disabled in the distribution repository settings.
 
 Run `python3 .github/ci/verify_dependabot.py NUMBER` from a trusted private
-checkout before merging a Dependabot proposal. The guard requires the
-following.
+checkout before merging a proposal. It verifies the reserved bot account ID,
+matching repository and base, full commit list and PR head, verified commit
+signatures, and web-flow committer. It checks the downloaded web-flow key file
+against its pinned SHA-256 before passing it to GnuPG. It independently checks
+the detached signature and payload for each commit with the pinned primary
+fingerprint `968479A1AFF927E37D1A566BB5690EEEBB952194`. A key rotation requires
+review of the new key and its file digest. A final head check identifies the
+reviewed SHA.
+[Verification guard](../.github/ci/verify_dependabot.py) ·
+[GitHub web-flow key](https://github.com/web-flow.gpg)
 
-- The reserved Dependabot bot account and numeric account ID as PR author
-  and as the mapped author of every commit.
-- Head and base in the original repository, with matching repository IDs,
-  no fork, and `master` as the target.
-- A complete commit list matching the PR head; every commit must have GitHub's
-  valid-signature status and the web-flow committer.
-- Local verification of each detached signature and payload using the
-  [GitHub web-flow public key](https://github.com/web-flow.gpg), with primary
-  fingerprint `968479A1AFF927E37D1A566BB5690EEEBB952194` pinned in the guard.
-
-The guard checks the head again after verification and outputs the reviewed
-SHA. Merge that exact SHA after reviewing the diff. Recheck the PR head and
-repository branch immediately before merging. Record and verify the updated
-`master` push before deleting the source branch; retain the branch if its head
-changed. A GitHub key rotation requires explicit review of the new fingerprint.
-
-This guard uses authenticated `gh`, HTTPS `curl` and GPG locally. It does not
-execute PR code, merge automatically, or add a PR-triggered workflow. GitHub's
-signature verification behavior and public signing key are documented in
-[commit signature verification](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification).
+Review the diff and recheck head and base before an authorized merge.
+Publish only the exact reviewed change. Verify the updated remote `master`
+before deleting the work branch, and retain the branch if its head moved.
+The verification command uses local `gh`, HTTPS `curl` and GPG and performs
+no merge or PR-code execution.

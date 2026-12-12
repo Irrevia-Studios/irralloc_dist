@@ -14,6 +14,10 @@ pub const POOL_BYTES: usize = crate::config::TYPE_METADATA_REGION_SIZE;
 const ALIAS_BUCKETS: usize = 1024;
 const TEXT_MAX: usize = 1024 * 1024;
 const RECORD_MARKER: u64 = 0x6972_7261_6c6c_6f63;
+const DESCRIPTOR_ABI_VERSION: u32 = 1;
+const TYPED_ALLOC_KNOWN: u32 = 1;
+const TYPED_ALLOC_CONTAINS_POINTER: u32 = 2;
+const DESCRIPTOR_FLAGS: u32 = TYPED_ALLOC_KNOWN | TYPED_ALLOC_CONTAINS_POINTER;
 // Published only while holding the pool lock; readers need no extra lock.
 static POOL_LIMIT: AtomicUsize = AtomicUsize::new(0);
 #[allow(
@@ -254,33 +258,44 @@ impl Expected {
 /// Copy and validate a foreign descriptor's scalar layout.
 ///
 /// # Safety
-/// A non-null `p` must remain readable for one complete `Descriptor`. This
+/// A non-null `pointer` must remain readable for one complete `Descriptor`. This
 /// function does not read or retain its canonical text pointer.
-pub unsafe fn read(p: *const Descriptor) -> Descriptor {
-    if p.is_null() {
+pub unsafe fn read(pointer: *const Descriptor) -> Descriptor {
+    if pointer.is_null() {
         return unknown();
     }
-    os::check_range(p.expose_provenance(), core::mem::size_of::<Descriptor>());
-    // SAFETY: The foreign ABI caller supplies a readable Descriptor (NULL handled above);
-    // check_range excludes arithmetic overflow and read_unaligned accommodates ABI
-    // storage alignment.
-    let d = unsafe { p.read_unaligned() };
-    if d.abi_version != 1 || d.flags & !3 != 0 {
+    os::check_range(
+        pointer.expose_provenance(),
+        core::mem::size_of::<Descriptor>(),
+    );
+    // SAFETY: The foreign caller supplies a readable non-NULL descriptor.
+    // check_range excludes arithmetic overflow. read_unaligned accommodates
+    // the ABI storage alignment.
+    let descriptor = unsafe { pointer.read_unaligned() };
+    if descriptor.abi_version != DESCRIPTOR_ABI_VERSION || descriptor.flags & !DESCRIPTOR_FLAGS != 0
+    {
         os::fatal("unsupported type descriptor");
     }
-    if d.flags & 1 == 0
-        && (d.identity != [0; 32] || d.object_size != 0 || d.object_alignment != 0 || d.flags != 0)
+    let known_identity = descriptor.flags & TYPED_ALLOC_KNOWN != 0;
+    if !known_identity
+        && (descriptor.identity != [0; 32]
+            || descriptor.object_size != 0
+            || descriptor.object_alignment != 0
+            || descriptor.flags != 0)
     {
         os::fatal("invalid unknown type descriptor");
     }
-    if d.flags & 1 != 0 && d.object_alignment != 0 && !d.object_alignment.is_power_of_two() {
+    if known_identity
+        && descriptor.object_alignment != 0
+        && !descriptor.object_alignment.is_power_of_two()
+    {
         os::fatal("invalid type alignment");
     }
-    d
+    descriptor
 }
 pub const fn unknown() -> Descriptor {
     Descriptor {
-        abi_version: 1,
+        abi_version: DESCRIPTOR_ABI_VERSION,
         flags: 0,
         identity: [0; 32],
         object_size: 0,
@@ -299,10 +314,10 @@ pub unsafe fn identity(p: *const Descriptor) -> Identity {
     }
     // SAFETY: The caller supplies the documented readable foreign descriptor or NULL; read copies
     // and validates its scalar layout before deriving identity.
-    let d = unsafe { read(p) };
+    let descriptor = unsafe { read(p) };
     Identity {
-        known: d.flags & 1 != 0,
-        digest: d.identity,
+        known: descriptor.flags & TYPED_ALLOC_KNOWN != 0,
+        digest: descriptor.identity,
     }
 }
 /// Copy the immutable descriptor stored in a permanent record.
@@ -469,7 +484,7 @@ unsafe fn intern_descriptor(s: &state::State, p: *const Descriptor, version: u32
     // input. The pool lock protects traversal/allocation; new aligned committed extents
     // are disjoint from caller storage and initialized fully before publication.
     let mut input = unsafe { read(p) };
-    if input.flags & 1 == 0 {
+    if input.flags & TYPED_ALLOC_KNOWN == 0 {
         if version == 0 {
             return Some(0);
         }
@@ -493,7 +508,7 @@ unsafe fn intern_descriptor(s: &state::State, p: *const Descriptor, version: u32
         let r = unsafe { &*record(at) };
         if r.allocation_version == version
             && r.descriptor.identity == input.identity
-            && (r.descriptor.flags & 1) == (input.flags & 1)
+            && (r.descriptor.flags & TYPED_ALLOC_KNOWN) == (input.flags & TYPED_ALLOC_KNOWN)
         {
             if r.descriptor.flags != input.flags
                 || r.descriptor.object_size != input.object_size
@@ -808,9 +823,21 @@ pub unsafe fn check_reference(expected: Expected, actual: usize, increment: bool
     } else {
         b"refcount_dec"
     };
+    let reference = if interior {
+        ReferencePointer::Interior
+    } else {
+        ReferencePointer::Base
+    };
     // SAFETY: the same permanent-record and metadata-access contract applies.
-    unsafe { check_operation_inner(expected, actual, operation, Some(interior)) };
+    unsafe { check_operation_inner(expected, actual, operation, Some(reference)) };
 }
+
+#[derive(Clone, Copy)]
+enum ReferencePointer {
+    Base,
+    Interior,
+}
+
 /// Check one non-reference allocator operation against its recorded type.
 ///
 /// # Safety
@@ -829,7 +856,7 @@ unsafe fn check_operation_inner(
     mut expected: Expected,
     actual: usize,
     operation: &[u8],
-    reference: Option<bool>,
+    reference: Option<ReferencePointer>,
 ) {
     // A published record's version/descriptor never change. Validate its pool
     // extent and marker once, then retain the immutable record through both
@@ -872,7 +899,7 @@ unsafe fn check_operation_inner(
             digest: [0; 32],
         },
         |record| Identity {
-            known: record.descriptor.flags & 1 != 0,
+            known: record.descriptor.flags & TYPED_ALLOC_KNOWN != 0,
             digest: record.descriptor.identity,
         },
     );
@@ -889,7 +916,10 @@ unsafe fn check_operation_inner(
         && reference.is_some()
         && crate::config::TOLERATE_REFCOUNT_TYPE_MISMATCH
         && !crate::config::WARNINGS_ARE_ERRORS;
-    if tolerated && reference == Some(true) && crate::runtime::quiet_interior() {
+    if tolerated
+        && matches!(reference, Some(ReferencePointer::Interior))
+        && crate::runtime::quiet_interior()
+    {
         return;
     }
     os::diagnostic(if tolerated {
@@ -898,13 +928,16 @@ unsafe fn check_operation_inner(
         b"[irralloc] fatal allocator error: "
     });
     os::diagnostic(operation);
-    if reference == Some(true) {
-        os::diagnostic(b" type mismatch: interior reference type does not match containing allocation type; expected=");
-    } else if reference.is_some() {
-        os::diagnostic(b" type mismatch: incompatible typed reference; possible strict-aliasing violation; expected=");
-    } else {
-        os::diagnostic(b" type mismatch expected=");
-    }
+    let mismatch: &[u8] = match reference {
+        Some(ReferencePointer::Interior) => {
+            b" type mismatch: interior reference type does not match containing allocation type; expected="
+        }
+        Some(ReferencePointer::Base) => {
+            b" type mismatch: incompatible typed reference; possible strict-aliasing violation; expected="
+        }
+        None => b" type mismatch expected=",
+    };
+    os::diagnostic(mismatch);
     emit(expected.digest);
     os::diagnostic(b" recorded=");
     emit(recorded.digest);

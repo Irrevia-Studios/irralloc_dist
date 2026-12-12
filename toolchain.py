@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+from rust_lint_policy import with_owned_rust_lints
 
 TOOLS = {'CC': 'clang', 'CXX': 'clang++', 'LD': 'ld.lld', 'AR': 'llvm-ar',
          'NM': 'llvm-nm', 'READELF': 'llvm-readelf', 'OBJDUMP': 'llvm-objdump',
@@ -87,17 +88,17 @@ def configure_tools(env, record=None):
             env[variable] = os.path.abspath(path)
         for variable in ('CC', 'CXX'):
             version = output([env[variable], '--version'], env)
-            if not re.search(r'\bclang version 23\.1\.6(?:\s|$)', version):
-                raise SystemExit(variable + ' requires Clang 23.1.6: ' + version)
+            if not re.search(r'\bclang version 23\.1\.7(?:\s|$)', version):
+                raise SystemExit(variable + ' requires Clang 23.1.7: ' + version)
             triple = output([env[variable], '-dumpmachine'], env)
             if not triple.startswith('x86_64-') or 'linux' not in triple:
                 raise SystemExit('Native compiler must target x86-64 Linux')
         for variable in ('LD', 'AR', 'NM', 'READELF', 'OBJDUMP', 'STRIP', 'CLANG_FORMAT',
                          'OPT', 'LLVM_LINK', 'LLVM_DIS', 'LLVM_AS', 'LLVM_MODEXTRACT',
                          'LLVM_BCANALYZER', 'LLVM_CAT'):
-            if not re.search(r'(?<![\w.])23\.1\.6(?![\w.])',
+            if not re.search(r'(?<![\w.])23\.1\.7(?![\w.])',
                              output([env[variable], '--version'], env)):
-                raise SystemExit(variable + ' requires LLVM 23.1.6')
+                raise SystemExit(variable + ' requires LLVM 23.1.7')
         rust_version = output([env['RUSTC'], '--version'], env)
         if not re.match(r'^rustc 1\.100\.1(?:\s|$)', rust_version):
             raise SystemExit('Rust 1.100.1 is required')
@@ -163,11 +164,23 @@ def configure_tools(env, record=None):
                 plugin_sha256=hashlib.sha256(Path(plugin).read_bytes()).hexdigest() if plugin else None)
         Path(record).write_text(json.dumps(dict(tools=tools, polly=polly,
             rust_tool_provenance=json.loads(env['IRRALLOC_RUST_TOOL_PROVENANCE']),
-            rust_embedded_llvm=tools['RUSTC']['version'].split('LLVM version: ')[-1], native_llvm='23.1.6',
+            rust_embedded_llvm=tools['RUSTC']['version'].split('LLVM version: ')[-1], native_llvm='23.1.7',
             cxx_standard_library=env.get('IRRALLOC_CXX_STDLIB', 'libstdc++'),
             native_target=env['IRRALLOC_NATIVE_TARGET'],
-            external_consumer_exception='verify.py uses GCC and its default linker for legacy_alloc only'), indent=2) + '\n')
+            external_consumer_exception='verify.py uses GCC and its default linker '
+                'for legacy_alloc and typed_object_size'), indent=2) + '\n')
     return env
+
+
+def libcxx_runtime(env):
+    """Locate the selected compiler's libc++ ABI runtime directory."""
+    compiler = env['CXX']
+    if compiler not in _LIBCXX_CACHE:
+        library = Path(output([compiler, '-stdlib=libc++', '-print-file-name=libc++abi.so'], env))
+        if not library.is_file():
+            raise SystemExit('Selected C++ compiler cannot locate libc++abi.so')
+        _LIBCXX_CACHE[compiler] = library.resolve().parent
+    return _LIBCXX_CACHE[compiler]
 
 
 def command_tools(command, env):
@@ -177,6 +190,8 @@ def command_tools(command, env):
     aliases = {name: env[variable] for variable, name in TOOLS.items()}
     aliases.update(nm=env['NM'], readelf=env['READELF'])
     command[0] = aliases.get(command[0], command[0])
+    if command[0] == env['RUSTC']:
+        return with_owned_rust_lints(command)
     if command[0] in (env['CC'], env['CXX']):
         if not any(flag in command for flag in ('--version', '-dumpmachine')):
             # Combined LTO requires the exact LLVM triple selected by Rust;
@@ -185,12 +200,7 @@ def command_tools(command, env):
         if not any(flag in command for flag in ('-c', '-S', '-E', '-fsyntax-only', '--version', '-dumpmachine')):
             command += ['--ld-path=' + env['LD']]
         if command[0] == env['CXX'] and env.get('IRRALLOC_CXX_STDLIB') == 'libc++':
-            if env['CXX'] not in _LIBCXX_CACHE:
-                library = Path(output([env['CXX'], '-stdlib=libc++', '-print-file-name=libc++abi.so'], env))
-                if not library.is_file():
-                    raise SystemExit('Selected C++ compiler cannot locate libc++abi.so')
-                _LIBCXX_CACHE[env['CXX']] = library.resolve().parent
-            runtime = _LIBCXX_CACHE[env['CXX']]
+            runtime = libcxx_runtime(env)
             command += ['-stdlib=libc++']
             if runtime not in (Path('/usr/lib'), Path('/usr/lib64')) and not any(
                     flag in command for flag in ('-c', '-S', '-E', '-fsyntax-only', '--version', '-dumpmachine')):

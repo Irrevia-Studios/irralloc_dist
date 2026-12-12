@@ -1,18 +1,21 @@
 # irralloc-allocator
 
-`Irralloc` supplies Rust's global heap-allocation interface,
-`core::alloc::GlobalAlloc`, through a startup-linked
-`libirralloc.so`. The adapter is no_std and adds no Rust dependencies. Build the
-native library with the repository's combined-LTO driver before linking an app.
+Select `Irralloc` as the global allocator for a Rust application on x86-64
+Linux. The adapter implements `core::alloc::GlobalAlloc` with `no_std` and
+no Rust dependencies. It links the matching `libirralloc.so` at startup.
 
 ```rust
 #[global_allocator]
 static ALLOCATOR: irralloc_allocator::Irralloc = irralloc_allocator::Irralloc;
 ```
 
-Set `IRRALLOC_LIB_DIR` to the completed library directory during Cargo builds;
-configure the dynamic loader to find the same library at process startup. Use
-one allocator per address space. Allocations share one random process identity
-and separate slabs through internal typed calls, without automatic private-region
-selection or per-language-type instrumentation. See [Rust integration](../../docs/RUST.md) for loading,
-alignment, failure behavior, platform requirements and executable checks.
+Build the library with the repository driver, set `IRRALLOC_LIB_DIR` to the
+completed output directory for Cargo, and make the same library available to
+the runtime loader. Use a single allocator per address space.
+
+One routing identity per process keeps the adapter's small allocations in
+dedicated typed slabs. Rust types share that identity, and the adapter makes
+no private-region or compiler-policy selection. Allocation failure returns
+null through `GlobalAlloc`.
+
+[Manifest, loading, resize behavior and verification](../../docs/RUST.md)

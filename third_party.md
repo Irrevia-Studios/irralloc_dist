@@ -1,24 +1,10 @@
-# Third-party source and runtime licenses
+# Third-party notices and source provenance
 
-irralloc was forked from the GlassROM fork of hardened_malloc. The root
-[LICENSE](LICENSE) covers project-owned work and retains the inherited GlassROM
-and GrapheneOS copyright notices.
-
-Vendored repositories retain their own copyright and license files.
-License expressions use `OR` for alternatives and `AND` for terms that apply
-together. The selected alternative does not remove conjunctive obligations.
-Link-time optimization (LTO) combines compiler inputs before machine-code
-generation. `no_std` denotes Rust runtime code without the Rust standard library.
-
-New imports and updates follow the [license selection policy](docs/LICENSING.md).
-The [distribution inventory](docs/DISTRIBUTION_LICENSES.md) separates compiled
-inputs, system runtimes, build tools and source-only material. Arch packages
-install a component and notice-hash inventory alongside the license texts.
-
-The vendored [Cloudflare security-audit skill](vendor/security-audit-skill/skills/security-audit/SKILL.md)
-is MIT-licensed review tooling. Its [license](vendor/security-audit-skill/LICENSE)
-and [source ledger](vendor/SECURITY_AUDIT_SKILL.json) are retained; it is
-not compiled or linked into irralloc.
+The root [LICENSE](LICENSE) covers project-owned code and retains inherited
+copyright attribution. irralloc was forked from the GlassROM fork of
+hardened_malloc. Each vendored component retains its original notices.
+This catalog identifies the code, tools and documents that the build,
+package or verification uses.
 
 ## Active local crates
 
@@ -30,8 +16,8 @@ not compiled or linked into irralloc.
 | cfg-if | 1.0.5 | [MIT](vendor/cfg-if/LICENSE-MIT), [Apache-2.0](vendor/cfg-if/LICENSE-APACHE) |
 | zeroize | 1.9.2 | [MIT](vendor/rustcrypto-utils/zeroize/LICENSE-MIT), [Apache-2.0](vendor/rustcrypto-utils/zeroize/LICENSE-APACHE) |
 | inout | 0.2.6 | [MIT](vendor/rustcrypto-utils/inout/LICENSE-MIT), [Apache-2.0](vendor/rustcrypto-utils/inout/LICENSE-APACHE) |
-| block-buffer | 0.12.1 | [MIT](vendor/rustcrypto-utils/block-buffer/LICENSE-MIT), [Apache-2.0](vendor/rustcrypto-utils/block-buffer/LICENSE-APACHE) |
-| ctutils | 0.4.8 | [MIT](vendor/rustcrypto-utils/ctutils/LICENSE-MIT), [Apache-2.0](vendor/rustcrypto-utils/ctutils/LICENSE-APACHE) |
+| block-buffer | 0.12.2 | [MIT](vendor/rustcrypto-utils/block-buffer/LICENSE-MIT), [Apache-2.0](vendor/rustcrypto-utils/block-buffer/LICENSE-APACHE) |
+| ctutils | 0.4.9 | [MIT](vendor/rustcrypto-utils/ctutils/LICENSE-MIT), [Apache-2.0](vendor/rustcrypto-utils/ctutils/LICENSE-APACHE) |
 | cmov | 0.5.4 | [MIT](vendor/rustcrypto-utils/cmov/LICENSE-MIT), [Apache-2.0](vendor/rustcrypto-utils/cmov/LICENSE-APACHE) |
 | chacha20poly1305 | 0.11.0 | [MIT](vendor/aeads/chacha20poly1305/LICENSE-MIT), [Apache-2.0](vendor/aeads/chacha20poly1305/LICENSE-APACHE) |
 | aead | 0.6.1 | [MIT](vendor/crypto-traits/aead/LICENSE-MIT), [Apache-2.0](vendor/crypto-traits/aead/LICENSE-APACHE) |
@@ -39,25 +25,18 @@ not compiled or linked into irralloc.
 | crypto-common | 0.2.2 | [MIT](vendor/crypto-traits/crypto-common/LICENSE-MIT), [Apache-2.0](vendor/crypto-traits/crypto-common/LICENSE-APACHE) |
 | universal-hash | 0.6.1 | [MIT](vendor/crypto-traits/universal-hash/LICENSE-MIT), [Apache-2.0](vendor/crypto-traits/universal-hash/LICENSE-APACHE) |
 | poly1305 | 0.9.1 | [MIT](vendor/universal-hashes/poly1305/LICENSE-MIT), [Apache-2.0](vendor/universal-hashes/poly1305/LICENSE-APACHE) |
-| hybrid-array | 0.4.15 | [MIT](vendor/hybrid-array/LICENSE-MIT), [Apache-2.0](vendor/hybrid-array/LICENSE-APACHE) |
+| hybrid-array | 0.4.16 | [MIT](vendor/hybrid-array/LICENSE-MIT), [Apache-2.0](vendor/hybrid-array/LICENSE-APACHE) |
 | typenum | 1.20.1 | [MIT](vendor/typenum/LICENSE-MIT), [Apache-2.0](vendor/typenum/LICENSE-APACHE) |
 | irralloc-siphash | 0.1.0 | [MIT](vendor/irralloc-siphash/LICENSE-MIT), [Apache-2.0](vendor/irralloc-siphash/LICENSE-APACHE), [attribution](vendor/irralloc-siphash/COPYRIGHT) |
 
-Each active crate declares MIT OR Apache-2.0 licensing, in either order. MIT is
-the selected alternative under the dependency policy. The selected revisions
-and maintained software-only backend patches are in
-[vendor/PROVENANCE.json](vendor/PROVENANCE.json).
-[DEPENDENCIES.md](docs/DEPENDENCIES.md) identifies compiled features and policy.
-
-Complete vendor trees retain inactive sibling crates and their original
-notices. This includes cpufeatures source, which is outside all active graphs.
-The Rust libc crate is absent from the graph and source imports. Source presence
-does not imply that a sibling crate is compiled or linked into irralloc.
+The active crates declare MIT OR Apache-2.0, and the project selects MIT.
+Complete source subtrees also retain inactive sibling crates and their
+notices. In particular the cpufeatures source is present outside the
+active graphs. The Rust libc crate is outside the source imports and
+graphs. [Revisions and maintained deltas](vendor/PROVENANCE.json) ·
+[Resolved graph](docs/DEPENDENCIES.md)
 
 ## Rebuilt Rust runtime
-
-The build compiles core and pure-Rust compiler_builtins from matching installed
-Rust sources outside vendor/.
 
 | Runtime source | Upstream declaration | Retained selection |
 | --- | --- | --- |
@@ -67,30 +46,21 @@ Rust sources outside vendor/.
 | core Unicode data | Unicode-3.0 exception in Rust's library copyright inventory | Unicode-3.0 |
 | compiler_builtins | MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0) | MIT AND (Apache-2.0 WITH LLVM-exception) |
 
-Matching [MIT](packaging/rust-notices/MIT.txt),
+The build compiles these inputs from matching installed rust-src into the
+native link. The package retains [MIT](packaging/rust-notices/MIT.txt),
 [Apache-2.0](packaging/rust-notices/Apache-2.0.txt),
 [LLVM exception](packaging/rust-notices/LLVM-exception.txt) and
-[Unicode-3.0](packaging/rust-notices/Unicode-3.0.txt) texts are retained with
-the [library copyright inventory](packaging/rust-notices/COPYRIGHT-library.html)
-and [compiler/file provenance](packaging/rust-notices/PROVENANCE.json).
-The compiler_builtins conjunction remains applicable when MIT is selected for
-its final alternative. This runtime declaration accounts for the Apache/LLVM
-terms retained by the package.
-
-The [notice installer](packaging/install_licenses.py) also copies the selected
-Rust source distribution's compiler-builtins, stdarch and portable-simd license
-files. It records component declarations and notice hashes in
-`usr/share/licenses/irralloc/installed-notices.json`. The inventory identifies
-matching manifests, notices and source-file exceptions. These records cover
-compiled inputs, including code that LTO may discard. The full library copyright
-inventory also describes std and target-specific components outside this build.
+[Unicode-3.0](packaging/rust-notices/Unicode-3.0.txt) texts with the
+[library copyright inventory](packaging/rust-notices/COPYRIGHT-library.html)
+and [compiler and file provenance](packaging/rust-notices/PROVENANCE.json).
+The `compiler_builtins` conjunctive terms still apply when MIT is selected
+for the final alternative. The [notice installer](packaging/install_licenses.py)
+copies the compiler-builtins, stdarch and portable-simd license files and
+records the exact source declarations and notice hashes. The library
+copyright inventory includes std and target-specific material beyond the
+compiled inputs. [Package inventory](docs/DISTRIBUTION_LICENSES.md)
 
 ## Native headers and system libraries
-
-System libc and threading interfaces are runtime dependencies through native
-foreign-function interfaces (FFI). The C++ compiler selects libstdc++ or libc++
-and its application binary interface (ABI) and unwinding runtime.
-These system implementations are separate from Rust bindings crates.
 
 | Upstream component | Runtime/header terms | Relationship to irralloc |
 | --- | --- | --- |
@@ -101,21 +71,15 @@ These system implementations are separate from Rust bindings crates.
 | LLVM libunwind | Apache-2.0 WITH LLVM-exception, with retained upstream notices | Optional unwinding provider from the LLVM distribution |
 | Standalone libunwind supplied by Arch | MIT, with its upstream COPYING notice | Separate upstream implementation; identify the provider actually resolved by the loader |
 
-The package installer includes GNU system-license references: GPL-3.0-or-later,
-GCC Runtime Library Exception 3.1 and LGPL-2.1-or-later. It obtains these from
-the selected distribution: Arch `licenses`/`gcc`, Fedora package license files,
-Debian common-license/GCC copyright files, or the Gentoo repository's license
-directory. These providers supply notices to the installer. Header and startup
-code can
-contribute to an executable separately from shared-library dependencies.
-
-Each built binary's Executable and Linkable Format (ELF) `DT_NEEDED` entries,
-loader resolution and selected link inputs identify its runtime providers.
-Bundled implementations retain their providers' license files, copyright notices
-and exceptions. The default Arch package declares its shared system runtimes as
-dependencies and
-includes no runtime-library bundle. System package documentation can carry
-additional terms, such as GFDL, independently of runtime code.
+Find retained GNU system-license references with the installed notices.
+The [installer](packaging/install_licenses.py) gets them from the selected
+Arch, Fedora, Debian-family or Gentoo license source. The ELF dependencies,
+loader resolution and selected link inputs identify the actual libc, C++
+and unwind providers. The default packages use shared system runtimes.
+Header and startup inputs can contribute code independently of those
+shared libraries. Bundling a system implementation requires accounting
+for its notices and exceptions as well. Some system documentation carries
+separate terms.
 
 ## Build, verification and packaging tools
 
@@ -135,22 +99,21 @@ additional terms, such as GFDL, independently of runtime code.
 | Kani | MIT OR Apache-2.0 with separate terms for bundled tools | Standalone Rust proofs |
 | Loom | MIT with separate terms for dependencies | Standalone tests of bounded concurrency schedules |
 
-Tool executables are supplied by their own distributions and are outside the
-irralloc source and binary packages. Rust toolchain `COPYRIGHT.html`, Cargo
-`LICENSE-THIRD-PARTY` and LLVM component `LICENSE` files retain additional
-third-party terms; the LLVM license file also retains its legacy NCSA text.
-The retained Rust `COPYRIGHT-library.html` covers the library sources rather
-than the complete compiler/tool distribution. Redistribution remains subject to
-the toolchain or image providers' applicable notices.
+The providers' tool distributions supply the executables and retain their
+component-specific notices. Inspect Rust's `COPYRIGHT.html`, Cargo's
+`LICENSE-THIRD-PARTY` and LLVM component licenses when distributing the
+toolchain itself. LLVM also retains legacy NCSA text. The project's
+`COPYRIGHT-library.html` covers the relevant Rust library material.
+Complete build images require their own component inventory.
 
-Build records identify the runtime and tool versions used. A complete
-operating-system image has additional components and license obligations.
+## Review tooling and interpreter exports
 
-## Exported interpreter documentation
+The vendored Cloudflare security-audit skill is MIT-licensed source review
+tooling outside the allocator link graph. Its [license](vendor/security-audit-skill/LICENSE)
+and [provenance](vendor/SECURITY_AUDIT_SKILL.json) accompany it.
+[record_miri.py](tests/record_miri.py) exports the Miri README from the
+checksum-verified signed component with adjacent MIT and Apache-2.0 texts.
+The exporter selects MIT and records the archive and retained file hashes.
+The export is separate from the allocator graph and binary packages.
 
-`tests/record_miri.py` copies the Miri README from the checksum-verified signed
-toolchain component when exporting interpreter evidence. The export retains its
-original MIT and Apache-2.0 license files alongside the documentation and records
-their archive and file hashes. MIT is the selected alternative. Exported
-documentation is outside the allocator's frozen dependency graph and binary
-package.
+[Dependency license policy](docs/LICENSING.md) · [Trademark notice](trademarks.md)

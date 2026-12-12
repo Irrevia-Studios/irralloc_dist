@@ -3,9 +3,13 @@
 extern crate core;
 
 #[allow(
+    absolute_paths_not_starting_with_crate,
     dead_code,
+    keyword_idents_2024,
+    trivial_numeric_casts,
+    unnameable_types,
     unused_attributes,
-    reason = "This harness selects two types from the unchanged upstream crate."
+    reason = "Keep the selected upstream Rust 2015 module and its unexposed sibling types unchanged."
 )]
 #[path = "../../vendor/strength-reduce/src/lib.rs"]
 mod strength_reduce;
@@ -16,7 +20,7 @@ mod strength_reduce;
 )]
 #[path = "../../vendor/strength-reduce/src/long_multiplication.rs"]
 mod long_multiplication;
-pub use strength_reduce::StrengthReducedU64;
+pub use self::strength_reduce::StrengthReducedU64;
 
 #[kani::proof]
 fn narrow_slot_stride_recovers_the_euclidean_quotient() {

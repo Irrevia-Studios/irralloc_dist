@@ -1,46 +1,48 @@
 # Linux interface boundaries
 
-The allocator uses the x86-64 Linux LP64 interface for mapping, fork and
-metadata protection. See the [build requirements](BUILD.md#prerequisites) and
-[gVisor compatibility contract](GVISOR.md).
+irralloc uses x86-64 Linux LP64 for memory mappings, policy, futexes and
+process initialization. A compiled header check establishes interface
+selectors and data layout. Live kernel and hardware behavior requires a
+separate execution check.
 
-| Boundary | Required contract |
+| Boundary | Required condition |
 | --- | --- |
-| Syscalls and futexes | The x86-64 syscall table supplies the selectors. Every variadic scalar occupies a native word. Futexes address live aligned four-byte atomics; waiters recheck their gate after waking. |
-| Mapping and protection | Reservations begin with PROT_NONE. Mprotect can fail after changing part of a range; callers must restore required protections or discard unreturned storage. An optional pkey failure does not satisfy enforced MPK. |
-| Policy memfd | MFD_NOEXEC_SEAL clears and seals the inode execute bits. FUTURE_WRITE keeps the original writable mapping but rejects new writable shared mappings and prevents later write promotion of new read-only views. DONTFORK removes the writer alias from children. |
-| Authority and reclamation | WIPEONFORK requires private anonymous memory. DONTNEED_LOCKED permits eager discard of locked anonymous pages; ordinary DONTNEED remains only the documented compatibility fallback. Reclamation must already own the discarded contents. |
-| Permanent guards | GUARD_INSTALL installs page-table guard markers on eligible mappings. The allocator retains its PROT_NONE ranges and bounds the marker footprint; this arrangement does not promise fewer VMAs. |
-| Clock and result layouts | The fstatfs buffer covers the native structure with its type field at offset zero. Timespec has two eight-byte fields. CLOCK_MONOTONIC through libc permits the kernel vDSO fast path and its ordinary syscall fallback. |
+| Syscalls and futex | Use native-word variadic scalar operands and the x86-64 selectors. Futex addresses refer to live aligned four-byte atomics. Waiters recheck the gate after waking. |
+| Mappings and protection | Reservations begin at `PROT_NONE`. An unsuccessful protection call can change part of the range. Required protection must be restored or unreturned storage discarded. |
+| Policy memfd | `MFD_NOEXEC_SEAL` clears execution bits and `F_SEAL_EXEC` retains that state. `F_SEAL_FUTURE_WRITE` preserves the original writer while preventing new writable shared mappings and write promotion of new read-only views. `MADV_DONTFORK` excludes the original writer from children. |
+| Authority and purge | `MADV_WIPEONFORK` uses private anonymous memory. `MADV_DONTNEED_LOCKED` permits discard of locked anonymous pages whose contents the allocator owns. Ordinary `MADV_DONTNEED` is a specified compatibility retry. |
+| Permanent guards | `MADV_GUARD_INSTALL` can add bounded page-table markers to eligible ranges. Inaccessible `PROT_NONE` ranges define the baseline, with no promised VMA reduction. |
+| Native structures | The `fstatfs` buffer covers the native structure with its type at offset zero. `timespec` has two eight-byte fields. Libc's `CLOCK_MONOTONIC` interface permits either the vDSO or syscall path. |
 
-[tests/libc_abi.c](../tests/libc_abi.c) checks the host libc declarations and
-layouts. [tests/kernel_api.c](../tests/kernel_api.c) independently checks the
-selectors and layouts against exported kernel UAPI headers. After obtaining and
-verifying one official stable source archive, run the focused offline check:
+With opportunistic key failure the allocator commits metadata through
+`mprotect`. Enforced MPK requires key allocation and associated protections.
+The detected gVisor mode has specific policy-view and fork exceptions.
+[Kernel call sites](../src/os.rs) · [Build requirements](BUILD.md#prerequisites) ·
+[gVisor compatibility](GVISOR.md)
+
+## Verify exported UAPI and libc layouts
+
+With an independently verified official Linux source archive, use a fresh
+output directory:
 
 ```sh
 python3 tests/kernel_api_check.py \
   --kernel-source /path/to/linux-7.3.5 --output builds/kernel-api
 ```
 
-The output directory must be new. The driver runs only the kernel's header
-export target, compiles both interface fixtures and records the source, exported
-header and allocator-input hashes. It does not build or boot a kernel. Header
-conformance does not establish that the running kernel, emulator or hardware
-enforces a feature; native lifecycle and protection fixtures cover those paths
-within their recorded execution limits.
+The driver runs the kernel header export target, compiles both interface
+fixtures and records header, source and allocator-input hashes. The kernel
+source supplies UAPI headers only. Native fixtures separately exercise
+mapping and protection on the running platform.
+[Kernel fixture](../tests/kernel_api.c) · [Libc fixture](../tests/libc_abi.c)
 
-Privileged-mode status queries read the monotonic clock for the age and
-waste-observation policy. Ordinary status queries return the counters directly.
-The native status benchmark measures query latency separately from allocation
-latency; allocation throughput requires the workloads in [BUILD.md](BUILD.md).
-`tests/status_bench.c` takes a mode (zero for ordinary, one for privileged) and
-an iteration count. Compile the same source against each completed production
-DSO with `-O2 -fno-builtin`, interleave repeated processes, and use the reported
-provider to confirm the selected library. Its 4096-query warmup and mode
-activation are outside timing; it also checks status and errno preservation.
+## Measure status calls separately
 
-When optional metadata-key allocation failed, metadata commitment selects
-ordinary mprotect directly. Linux implements mprotect and pkey_mprotect with
-key minus one through the same protection helper. Enforced MPK retains its
-key-dependent path and fail-closed startup requirement.
+`tests/status_bench.c` takes mode 0 for ordinary or 1 for privileged, followed
+by an iteration count. Ordinary status returns counters directly. Privileged
+status polls the monotonic clock for its age and waste-observation policy.
+Compile the same caller against each completed production DSO with
+`-O2 -fno-builtin` and confirm the reported provider. Compare interleaved
+trials. Activation and 4096 warmup queries occur before timing. The benchmark
+checks status and errno preservation. Use an allocation workload to measure
+allocator throughput. [Benchmark methods](BENCHMARKS.md)

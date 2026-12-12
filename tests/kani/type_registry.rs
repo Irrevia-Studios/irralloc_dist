@@ -70,10 +70,7 @@ mod futex {
 }
 
 mod os {
-    use core::{
-        mem::{align_of, size_of},
-        sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
-    };
+    use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 
     pub const PAGE: usize = 4096;
     pub const ENOMEM: i32 = 12;

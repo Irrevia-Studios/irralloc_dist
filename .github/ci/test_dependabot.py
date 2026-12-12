@@ -3,7 +3,9 @@
 import copy
 import importlib.util
 from pathlib import Path
+import sys
 import unittest
+from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location('dependabot_guard', Path(__file__).with_name('verify_dependabot.py'))
 GUARD = importlib.util.module_from_spec(SPEC)
@@ -29,6 +31,21 @@ def commit():
 
 
 class DependabotGuard(unittest.TestCase):
+    def test_key_checksum_mismatch_stops_before_gpg(self):
+        def download(command, *, check):
+            self.assertEqual(command[0], 'curl')
+            self.assertTrue(check)
+            Path(command[-1]).write_bytes(b'unexpected public key')
+
+        proposal = dict(pull(), commits=1)
+        commits = [dict(commit(), sha=proposal['head']['sha'])]
+        with (patch.object(sys, 'argv', ['verify_dependabot.py', '1']),
+              patch.object(GUARD, 'api', side_effect=[proposal, commits]),
+              patch.object(GUARD.subprocess, 'run', side_effect=download) as run,
+              self.assertRaisesRegex(ValueError, 'GitHub web-flow key checksum mismatch')):
+            GUARD.main()
+        self.assertEqual(run.call_count, 1)
+
     def test_same_repository_bot_pull(self):
         self.assertEqual(GUARD.validate_pull(pull()), 'a' * 40)
 

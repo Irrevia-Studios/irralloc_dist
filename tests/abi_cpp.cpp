@@ -116,6 +116,10 @@ int main(int argc, char **argv) {
   std::set_new_handler(before);
   typed_alloc_descriptor_v1 d = {1, 1, {0}, sizeof(int), alignof(int), "int"};
   d.identity[31] = 0xa5;
+  auto *raw = __typed_alloc_v1__ZnamSt11align_val_tRKSt9nothrow_t(
+      &d, 40, std::align_val_t(64), std::nothrow);
+  assert(raw && __builtin_object_size(raw, 0) == 40);
+  __typed_alloc_v1_free(&d, raw);
   void *slots[8] = {
       __typed_alloc_v1__Znwm(&d, 24),
       __typed_alloc_v1__Znam(&d, 40),

@@ -1,85 +1,117 @@
-# Testing irralloc
+# Verify irralloc by execution boundary
 
-irralloc combines Rust allocation bookkeeping, native C/C++ interfaces and Linux
-mapping operations. Its tests cover those boundaries with compiled fixtures and
-an interpreted Rust bookkeeping model. Each result applies to the source,
-configuration, tools and execution environment recorded for that run.
+Choose the check that can exercise the claim. A native DSO test, a
+standalone sanitizer fixture and a modeled Rust schedule cover different
+parts of the allocator. Record the exact source, build profile, tools,
+environment and terminal result.
 
-## CI workflows
-
-Each repository's Actions tab shows the four workflows for its `master` pushes.
-
-| Workflow | What it exercises |
+| Claim under review | Select |
 | --- | --- |
-| Native test suite | The nineteen-profile allocation matrix, both supported C++ standard libraries, builds without global C++ replacements, and compiler/linker controls. |
-| Distribution CI | Production and optimized undefined-behavior (UB) profiles, package recipes, notice staging, installation and consumer smoke tests on Arch Linux, Fedora, Debian and Ubuntu. |
-| Clippy and formatting | All five owned-code Clippy lint groups, the three canary backends, the Rust adapter, Rustfmt and clang-format. |
-| Miri bookkeeping checks | Actual Rust bookkeeping modules with modeled operating-system boundaries, using Stacked Borrows and Tree Borrows with 64 scheduling seeds each. |
+| C/C++ ABI, allocator ownership, kernel protections or real startup | Completed native build and targeted fixtures. |
+| Configuration or compiler/link behavior | Native matrix and its independent LTO/CFI or optimization controls. |
+| Installed package payload | Package build and the installed consumer, ELF and notice checks. |
+| Rust aliasing, provenance and modeled bookkeeping | Both pinned Miri borrow models. |
+| Rust host memory bounds, lifetime, leaks or mutex handoff | Dedicated ASan/LeakSanitizer or TSan fixtures below. |
+| A bounded arithmetic/state property or a concurrent interleaving | An applicable Kani harness or locked Loom test. |
 
-[CI.md](CI.md) explains workflow security and package publication. Publication
-requires the distribution jobs; the native and Miri results remain relevant
-when deciding whether a revision is suitable for deployment.
+CI runs trusted `master` pushes. Native, distribution, lint, Miri and
+allocator verification jobs have separate scopes. Both Miri jobs must
+pass for the workflow to pass. Package publication depends on its distro
+jobs. [CI scope](CI.md) · [Miri](MIRI.md)
 
-## Running selected checks locally
+## Native profiles and consumers
 
-[BUILD.md](BUILD.md) lists the required tools and production/test configurations.
-Complete a build before running a driver against it:
+Use the [required toolchain and profiles](BUILD.md) and a completed build:
 
 ```sh
 BUILD_DIR=build-production python3 build.py
 python3 verify.py --build-dir build-production
-```
-
-For a change to ownership, references or the Rust adapter, select the relevant
-driver against that completed build:
-
-```sh
 python3 tests/review_check.py --build-dir build-production
 python3 tests/refcount_check.py --build-dir build-production
 python3 tests/wrapper_check.py --build-dir build-production
 ```
 
-The optimized UB profile uses `CONFIG_RUST_UB_CHECKS=true`. It retains release
-optimization and enables Rust precondition/debug checks. The full package driver
-is `packaging/check.py`; the native matrix driver is `tests/matrix.py`.
-Tiny-metadata and unsupported enforced-protection configurations have dedicated
-drivers and rejection expectations described in the build guide.
+Select the focused drivers for the changed path. The optimized UB profile
+uses `CONFIG_RUST_UB_CHECKS=true` and a separate output directory.
+[packaging/check.py](../packaging/check.py) checks the exact selected build,
+a nineteen-profile native matrix, libc++ production and optimized UB, and
+a standalone optimized-UB profile without global C++ replacements.
+The tiny type-pool and unsupported enforced-MPK scenarios use specific
+checks and rejection expectations. `tests/lint_check.py --output builds/lint`
+targets owned libraries and separately formats standalone fixtures.
+Cargo's default integration-test harness is outside this custom native route.
 
-`tests/lint_check.py --output builds/lint` runs owned-library Clippy and format
-checks. The Rust files under `tests/` use custom drivers, so Cargo's default
-integration-test harness is unsuitable for the allocator root.
+## AddressSanitizer and LeakSanitizer
+
+```sh
+python3 tests/asan_check.py --rust-root "$IRRALLOC_RUST_ROOT" \
+  --llvm-root "$IRRALLOC_LLVM_ROOT" --output builds/asan
+```
+
+Use verified pinned compilers and a fresh directory. The suite compiles the
+bookkeeping model as a native host executable with ASan, alongside
+zero-scan and padding fixtures. Shadow-memory state follows modeled
+mapping permissions and marks selected out-of-bounds regions. A shrink
+check restricts processing to the newly released tail and separate metadata.
+Other live suballocations can share host backing with selective bounds checks.
+
+Positive cases include reference retention through the final release.
+Negative controls cover host bounds/lifetime, slab padding and adjacent
+slots, sample guards, retirement and large-tail shrink. Require the
+intended diagnostic. CI adds `--leak-check`, with positive cleanup
+and a specific expected leak report. Local leak checks require process
+tracing support. Host-model results do not establish native DSO lifetime
+or kernel enforcement. [ASan driver](../tests/asan_check.py)
+
+## ThreadSanitizer
+
+```sh
+python3 tests/tsan_check.py --rust-root "$IRRALLOC_RUST_ROOT" \
+  --llvm-root "$IRRALLOC_LLVM_ROOT" --output builds/tsan
+```
+
+This fixture imports the production mutex, atomic handoff and Linux futex
+wrappers. One owner holds the lock until a worker reaches the wait path.
+The workers update a guarded shared payload and the final value is checked.
+The wait counter uses relaxed operations and provides no payload
+synchronization. A separate intentional two-writer race must report the
+expected control diagnostic. The driver rebuilds the thread-instrumented
+Rust standard library offline from signed rust-src and its vendored
+dependencies. This exercises the mutex in a host process independent of
+the allocator DSO and the bookkeeping model. [TSan driver](../tests/tsan_check.py)
 
 ## Rust verification with Kani and Loom
 
-Heavy Kani tests stay out of CI, default commands and routine validation.
-Before running a heavy harness, warn the user about expected RAM, temporary
-disk use and runtime and obtain explicit approval for that harness. Agents
-implementing heavy harnesses update the applicable agent instructions and
-this guide when implementation is complete.
+Routine proof commands omit heavy Kani harnesses. For a heavy harness,
+state the expected RAM, temporary disk and runtime, including unknown
+estimates, and obtain explicit approval for that harness. Keep heavy
+harnesses out of CI and default commands. Update the guidance when
+implementing one. [Canonical instructions](../AGENTS.md)
 
-Run these checks from the repository root. The [Kani toolchain pin](../tests/kani/toolchain.json)
-records the official x86-64 Linux release, archive checksum, compiler nightly,
-and bundled CBMC version. Verify the archive against the pin and the matching
-Rust components against the signed release manifest before extracting them.
-Put the installed `kani` on `PATH` and confirm `kani --version`. Use the
-release compiler for native builds and the Loom tests.
+### Kani proofs
 
-For a manually unpacked Kani release, set `KANI_RELEASE` to the release
-directory and `KANI_RUST` to the matching Rust installation. Define the command
-in the shell that will run the proofs.
+Verify the official archive against the [Kani pin](../tests/kani/toolchain.json).
+Check the matching Rust manifest's signature file against its pinned SHA-256
+before GnuPG verifies the signature. Verify compiler components against the
+signed manifest before extraction. Check `kani --version`. Use a separate
+release compiler for native builds and Loom.
 
 ```sh
-kani() {
-  PATH="$KANI_RUST/bin:$KANI_RELEASE/bin:$PATH" \
-    LD_LIBRARY_PATH="$KANI_RUST/lib:$KANI_RUST/lib/rustlib/x86_64-unknown-linux-gnu/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-    "$KANI_RELEASE/bin/kani-driver" "$@"
-}
-kani --version
+python3 tests/kani_check.py --output builds/kani
 ```
 
-Kani checks the production Rust functions named below under the harness input
-assumptions. Run the extended and compact small-size configurations and both
-large-size rounding modes.
+For the manually extracted release set `KANI_RELEASE` and `KANI_RUST` to the
+two installation roots:
+
+```sh
+PATH="$KANI_RUST/bin:$KANI_RELEASE/bin:$PATH" \
+  LD_LIBRARY_PATH="$KANI_RUST/lib:$KANI_RUST/lib/rustlib/x86_64-unknown-linux-gnu/lib" \
+  python3 tests/kani_check.py --driver "$KANI_RELEASE/bin/kani-driver" --output builds/kani
+```
+
+The driver selects extended and compact geometry and page-rounded large
+geometry, plus the slab metadata variants. The table describes the
+properties under their harness assumptions.
 
 | Harness | Checked property |
 | --- | --- |
@@ -99,123 +131,55 @@ large-size rounding modes.
 | `bookkeeping` | One-slot slab allocation and exhaustion, all 49 slab metadata layouts at a 64 MiB class-region extent with and without nonces, sampled-page ownership and retirement in a two-slot pool, and large lookup through a tombstone in a four-entry table. |
 | `type_registry` | An aligned range must fit within the published high-water mark. Exhaustion and failed page commitment preserve the previous extent. Fresh reference arrays are sized and indexed for 1–256 slots. Recycling two 256-slot arrays clears their links and leaves the 255-slot list separate. Repeated descriptors keep their first owned canonical text, and two entry versions get different slab bins. The model provides a two-page logical pool with backing storage for accesses within the first page. |
 
-```sh
-(
-  set -e
-  for proof in slot_bitmap reference_state memory canary_cache access_policy runtime fork_state padding; do
-    RUSTFLAGS='--edition=2024' \
-      kani --solver kissat --target-dir "builds/kani/$proof" "tests/kani/$proof.rs"
-  done
-  for geometry in extended compact_geometry page_sized_large; do
-    flags='--edition=2024 --check-cfg=cfg(compact_geometry) --check-cfg=cfg(page_sized_large)'
-    if [ "$geometry" != extended ]; then
-      flags="$flags --cfg=$geometry"
-    fi
-    RUSTFLAGS="$flags" kani -Z stubbing --solver kissat \
-      --target-dir "builds/kani/$geometry" tests/kani/geometry.rs
-  done
-  RUSTFLAGS='--edition=2015 --check-cfg=cfg(test)' \
-    kani --solver kissat --target-dir builds/kani/reciprocal tests/kani/reciprocal.rs
-  RUSTFLAGS='--edition=2024 --check-cfg=cfg(slab_canary_layout)' \
-    kani --solver cadical --target-dir builds/kani/bookkeeping tests/kani/bookkeeping.rs
-  RUSTFLAGS='--edition=2024 --check-cfg=cfg(slab_canary_layout) --cfg=slab_canary_layout' \
-    kani --solver cadical --target-dir builds/kani/slab-canary-layout \
-      tests/kani/bookkeeping.rs --harness slab_metadata
-  RUSTFLAGS='--edition=2024' kani --solver cadical \
-    --target-dir builds/kani/moving-resize tests/kani/moving_resize.rs
-  RUSTFLAGS='--edition=2024' kani --solver cadical \
-    --target-dir builds/kani/random tests/kani/random.rs
-  RUSTFLAGS='--edition=2024 --cfg=canary_backend="siphash" --check-cfg=cfg(canary_backend,values("siphash","chacha","xor"))' \
-    kani --solver cadical --target-dir builds/kani/canary tests/kani/canary.rs
-  RUSTFLAGS='--edition=2024' kani -Z unstable-options --solver cadical \
-    --target-dir builds/kani/type-registry tests/kani/type_registry.rs \
-    --cbmc-args --unwindset memcmp.0:36
-)
-```
+The type registry proof raises the modeled `memcmp` loop bound for the full
+digest. The harnesses provide specific starting states and bounded storage.
+The actual kernel, native callbacks and complete allocator lifecycles need
+native fixtures. [Proof driver](../tests/kani_check.py)
 
-The `type_registry` command raises the modeled `memcmp` loop bound to cover
-the full 32-byte digest while retaining the harness bounds for metadata traversal.
+### Loom schedules
 
-Loom explores schedules for the production claim-registration code using
-instrumented atomics, including two different masks competing with first use.
-The reference test uses a Loom mutex to serialize actual packed state changes
-and checks for exactly one reclamation decision when an owner and two
-reference holders release an allocation. It runs both reference models.
-The production runtime selection code is checked for concurrent lifecycle
-choices and concurrent privileged publication. Loom also exercises the
-production futex gate, including its spin path. It tracks exclusive payload
-access and preservation of updates during two contending handoffs with up to
-two preemptions. The fork models use the same preemption bound. One checks the
-production prepare and parent lock sequence against an owner, registry and pool
-lock chain, with two private and two shared classes. The other checks two movers
-on separate shards against a single fork prepare and reopen. It models
-sequential consistency with a shared total order and checks the ordering chosen
-at each atomic call, since Loom treats its own sequentially consistent accesses
-as acquire-release. Condition variables model parking and wakeup. The standalone
-manifest pins Loom 0.7.3,
-and its [lockfile](../tests/loom/Cargo.lock) pins all registry dependencies and
-their checksums. Set `CARGO_HOME` to a dedicated directory containing the
-locked upstream sources. With authorized download access, populate that cache
-from the official Cargo registry.
+The standalone manifest pins Loom 0.7.3 and the
+[lockfile](../tests/loom/Cargo.lock) pins its dependency checksums. Set
+`CARGO_HOME` to a dedicated directory for the verifier. With authorized
+network access, populate it from the registry once, then run from that
+same cache offline:
 
 ```sh
-cargo --config net.offline=false fetch --locked --manifest-path tests/loom/Cargo.toml
-```
-
-Run the tests offline using the same Cargo home. Clear `RUSTC_WRAPPER` for
-this command so the standalone model uses Cargo's standard test compilation.
-
-```sh
+RUSTC_WRAPPER= cargo --config net.offline=false fetch --locked --manifest-path tests/loom/Cargo.toml
 RUSTC_WRAPPER= cargo test --frozen --manifest-path tests/loom/Cargo.toml --target-dir builds/loom
 ```
 
-Record which harnesses ran, the tool versions, source revision, configuration,
-input bounds and exit status. A completed Kani run verifies every requested
-harness, and a completed Loom run reports all tests passing. The bookkeeping
-model supplies logical page state, valid metadata storage and opaque permanent
-type handles. Its transitions start from the states declared in the harnesses.
-Actual mappings, typed pool and alias operations, complete slab and large
-allocation lifecycles, libc fork callbacks, and the C and C++ interfaces are exercised by the
-native fixtures. Hardware enforcement requires compatible hardware and kernel
-settings. A timeout, unsupported operation or exhausted verifier process leaves
-the corresponding property open.
+The tests model competing claim masks versus first use, private runtime
+selection and exactly one final reclamation for both reference models.
+Other tests exercise the production futex gate with two contending handoffs,
+fork lock order and two moving-resize shards drained before reopen. Those
+schedule models explore up to two preemptions. Condition variables model
+parking and wakeup. The resize fixture checks requested sequential
+consistency at each atomic site and supplies a modeled total order
+because Loom internally treats its sequentially consistent operations
+like acquire-release. [Loom fixtures](../tests/loom/tests)
 
-## Reading results
+## Read a completed report
 
-Build directories retain configuration, tool selection, command output and
-source/binary hashes. A completed build has `build-complete.json`; a link alone
-does not produce that marker. Drivers with completion fields set them only
-after their terminal checks. Failed, interrupted or partial reports cannot
-establish a passing suite.
+- Confirm the build marker, actual configuration, tool and source/binary
+  hashes. The completion marker follows the required inspections.
+- Check the ordered requested profiles and each terminal result.
+  [evidence_check.py](../tests/evidence_check.py) checks native and optional
+  Rust CFI records. [record_verification.py](../tests/record_verification.py)
+  exports completed native evidence.
+- Record completed Kani variants, assumed inputs and bounds, and the
+  completed Loom schedules. Report a timeout or unsupported operation as
+  incomplete evidence. An expected-failure fixture must produce its
+  intended signal or diagnostic.
+- For a Miri export, require both completed models and matching inputs.
+  [record_miri.py](../tests/record_miri.py) checks the native source
+  checkpoint. Keep archived outcomes in `internal/restricted-history`
+  for authorized reviewers.
 
-`tests/evidence_check.py` verifies terminal native reports and optional Rust
-indirect-call reports. Matrix records must list the requested profiles in order
-and reach the matrix completion marker.
-`tests/record_verification.py` exports complete native records.
-`tests/record_miri.py` exports complete two-model interpreter records
-and checks the matching tooling and native source checkpoint. Use fresh output
-directories outside tracked source. Preserve the input hashes and archive
-results on `internal/restricted-history` for authorized reviewers.
-
-Expected-failure fixtures deliberately trigger contract violations. Their
-drivers require the intended diagnostic or signal. A generic process failure
-does not establish that the intended protection ran.
-
-## Platform and model limits
-
-Compiler instrumentation, an ELF binary property and active hardware enforcement
-are different conditions. Memory protection keys require CPU/kernel support;
-Control-flow Enforcement Technology requires compatible execution policy as
-well as compiler instructions. Fallback and startup-rejection fixtures exercise
-their stated branches without establishing the hardware path.
-
-The gVisor syscall shim models selected responses to native allocator calls.
-Miri models mapping, state and futex operations around actual bookkeeping
-modules. Neither model executes a deployed gVisor runtime. Miri also does not
-execute the native library, kernel protection calls or C++ interfaces.
-[MIRI.md](MIRI.md) gives its exact scope.
-
-Passing tests describe the exercised behavior. Foreign pointer validity,
-application synchronization, language object lifetimes and the operating
-system's contract remain necessary. [HARDENING.md](HARDENING.md) and
-[UNSAFE.md](UNSAFE.md) explain those boundaries.
+A binary's instrumentation, its ELF properties and hardware enforcement
+are separate observations. The gVisor syscall shim models selected
+native-call responses, and Miri models bookkeeping boundaries. An active
+runtime, MPK or CET path requires the corresponding supported environment.
+Caller pointer validity, object lifetime and synchronization remain part of
+the deployment contract. [Protection limits](HARDENING.md) ·
+[Unsafe boundaries](UNSAFE.md)

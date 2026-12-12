@@ -1,22 +1,25 @@
 irralloc
 
-This package contains a production x86-64 Linux allocator built for the compiler
-baseline CPU with combined Rust/C/C++ full link-time optimization (LTO) and a fresh Rust layout seed.
-It requires 4096-byte runtime pages and the documented mapping/sealing interfaces.
-The detected gVisor compatibility path retains its narrower isolation contract.
-Memory protection keys are opportunistic by default. Control-flow Enforcement
-Technology instrumentation requires compatible hardware and execution policy.
+The production library targets the baseline x86-64 Linux CPU. The build
+combines Rust and C/C++ inputs with full link-time optimization and varies
+internal Rust layout with a build seed. Use 4096-byte pages, glibc 2.36 or
+later and the documented mapping and sealing interfaces.
 
-Opt in for an application at startup:
+Load the library at process startup:
 
     LD_PRELOAD=@LIBDIR@/libirralloc.so application
 
-Or link with pkg-config --cflags --libs irralloc using the supported Clang tools.
-Loading the library later through dlopen is unsupported. Allocations must return to their owning allocator.
-The package does not change the system preload configuration.
+For build-time linking, obtain flags with pkg-config --cflags --libs irralloc.
+Use one allocator per address space and return pointers to their owner.
+The library requires startup loading. System-wide preload configuration
+remains under administrator control.
 
-Source, application interfaces, configuration and test guidance:
+Memory protection keys are opportunistic. CET instrumentation needs compatible
+hardware and execution policy. The detected gVisor path provides a narrower
+policy-isolation contract.
+
+Source, interfaces and verification:
 https://github.com/Irrevia-Studios/irralloc_dist
 
-Third-party license texts and source pins are in @LICENSEDIR@.
-System libc/C++ runtimes are dependencies and are not bundled in this package.
+Find the notice inventory and source pins in @LICENSEDIR@. The system supplies
+libc and the C++ runtime dependencies.

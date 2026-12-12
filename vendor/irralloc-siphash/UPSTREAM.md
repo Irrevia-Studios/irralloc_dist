@@ -1,8 +1,8 @@
 # Borrowed SipHash-2-4
 
 This is a limited source adaptation of
-[jedisct1/rust-siphash](https://github.com/jedisct1/rust-siphash), version 1.0.4,
-at `e8130b79b7c8dfb9a0add4f0ec14b43c6b5d1fc8`. The local package retains only
+[jedisct1/rust-siphash](https://github.com/jedisct1/rust-siphash), version 1.0.5,
+at `83bbc84706053027065cc464de8fd4e17d20637a`. The local package retains only
 the 64-bit one-shot implementation. UPSTREAM.json records the source-file
 hashes and local changes. COPYRIGHT and
 the verbatim upstream COPYING and MIT/Apache-2.0 license texts retain attribution

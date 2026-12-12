@@ -3,7 +3,9 @@ name: cmov
 on:
   pull_request:
     paths:
+      - ".codecov.yml"
       - ".github/workflows/cmov.yml"
+      - ".github/workflows/coverage.yml"
       - "cmov/**"
       - "Cargo.*"
   push:
@@ -27,6 +29,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  coverage:
+    uses: ./.github/workflows/coverage.yml
+    with:
+      crate: cmov
+
   build-no-std:
     strategy:
       matrix:
@@ -54,6 +61,14 @@ jobs:
           directory: cmov
           timeout: 120
           checks: control-flow,memory-access,dividend,divisor
+
+  checkct-wasm:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: RustCrypto/cargo-checkct/wasm@main
+        with:
+          directory: cmov
 
   minimal-versions:
     uses: RustCrypto/actions/.github/workflows/minimal-versions.yml@master

@@ -44,5 +44,5 @@ jobs:
         df -h .
     - name: Check Clippy, Rustfmt and clang-format in fresh official container
       env:
-        CI_IMAGE: ubuntu:24.04@sha256:2198e4c65076e9cb0b3d695219df667c0e3b0072da64ca3c2648aca17dcecaf5
+        CI_IMAGE: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
       run: python3 .github/ci/container.py lint ubuntu "$CI_IMAGE"

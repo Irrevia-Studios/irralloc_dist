@@ -18,6 +18,21 @@ def cxx_assertion_flags(env):
     return ['-D_GLIBCXX_ASSERTIONS',
             '-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_' + mode]
 
+
+def native_bounds_safety_flags(language, accepts):
+    """Select flags accepted together by one native language frontend."""
+    stable = ['-fbounds-safety']
+    flags = stable if accepts(stable) else []
+    for experimental in (['-fexperimental-bounds-safety'],
+                         ['-Xclang', '-fexperimental-bounds-safety']):
+        if accepts([*flags, *experimental]):
+            return [*flags, *experimental]
+    if flags or language != 'c':
+        return flags
+    annotations = ['-fexperimental-bounds-safety-attributes']
+    return annotations if accepts(annotations) else []
+
+
 # Test builds retain Rust's available unsafe-precondition checks. The two
 # additional switches cover invalid initialization and const evaluation.
 # core gates some pointer checks on cfg(debug_assertions), independently of

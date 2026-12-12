@@ -1,27 +1,29 @@
-# Reviewing irralloc
+# Review irralloc
 
-Use AGENTS.md for the canonical project requirements and docs/BUILD.md for the
-supported offline full-LTO build. Review x86-64 Linux allocator behavior before
-style. Tie findings to a reachable source path and concrete invariant.
-Ask whether tests should run locally or through CI unless the user has already
-chosen for the task. Archive verification evidence and defect records on
-`internal/restricted-history`; access requires authorization.
+Use the [canonical instructions](../AGENTS.md) and the
+[pinned build procedure](../docs/BUILD.md). A finding should identify a
+reachable source path, the contract it affects and observable evidence.
+Establish whether the user chose local tests or CI before executing them.
+Keep defect and verification records on `internal/restricted-history`
+for authorized reviewers.
 
-Check allocation ownership, checked geometry, permanent type segregation,
-reference-held lifetime, quarantine, zeroing, canaries and fork synchronization.
-Generic free must recover the allocation's stored type and lifetime policy.
-Trace allocation, in-place and moving resize, failure rollback, retirement and
-final reclamation together. Check bounds, ABI widths, lifetime, lock ordering,
-reentrancy, cancellation and exception boundaries in native/FFI changes.
-Production Rust panics abort. Use the [Kani and Loom commands](../docs/VERIFICATION.md#rust-verification-with-kani-and-loom)
-for applicable changes to arithmetic, packed state, or concurrency. Check the
-reported inputs and bounds before drawing conclusions from either verifier.
-Heavy Kani tests stay out of CI and routine validation. Warn about expected
-RAM, temporary disk use and runtime, then obtain explicit approval for the
-named harness before running it. Update the agent guidance and verifier
-instructions after implementing a heavy harness.
+Review ownership from allocation through resize, failure, retirement and
+reclamation. Check checked geometry, slab/sample type segregation,
+quarantine, zeroing, canary selection, retained references and fork lock
+order. Generic free must recover the original allocation's policy. Check
+the type and entry version independently of aliases and check sampling.
+Review native and FFI changes for ABI widths, lifetime, callback behavior,
+reentry, cancellation and exception boundaries.
 
-Require local reasons and caller safety contracts for necessary unsafe code.
-Keep upstream licenses, complete dependency history and recorded local patches.
-Check hardware prerequisites separately from compiler instrumentation. Use
-the tested source revision and terminal results when reviewing verification.
+Require a local reason and caller safety contract for unavoidable unsafe
+operations. Production Rust panics abort. Preserve maintained upstream
+patches, provenance and retained notices. Report compiler, hardware,
+native-fixture and modeled execution observations with their actual scope.
+[Protection limits](../docs/HARDENING.md) · [Unsafe boundaries](../docs/UNSAFE.md)
+
+Use [Kani and Loom](../docs/VERIFICATION.md#rust-verification-with-kani-and-loom)
+for applicable bounded checks. Review the actual inputs, assumptions, bounds
+and terminal results. Heavy Kani harnesses require separate approval for the
+named harness and stated resource estimates. Keep them out of routine checks
+and CI. Update the applicable agent and verification guidance when a heavy
+harness is implemented.

@@ -1,122 +1,104 @@
 ---
 name: rust-development
-description: Implement, debug and review Rust libraries, applications and systems code. Use for ownership, error handling, arithmetic, unsafe code, FFI, concurrency, Cargo checks and measured optimization. Preserve repository contracts and verify version-sensitive claims against local official documentation and actual compiler output.
+description: Implement, debug and review Rust libraries, applications and systems code. Use for ownership, error handling, arithmetic, unsafe code, FFI, concurrency, Cargo validation and measured optimization. Preserve repository contracts and verify version-sensitive claims against matching local documentation and compiler output.
 ---
 
 # Rust development
 
-Make Rust changes that preserve documented behavior and have reviewable evidence.
-Use these eight rules for implementation and review. Treat design preferences as
-heuristics; keep safety contracts, explicit task requirements and stricter
-repository policies mandatory. Never weaken a project rule because this guide
-offers a more permissive example.
+Read the repository instructions first. Preserve its build, safety, license
+and validation requirements. This guide can be reused with the applicable
+toolchain and policy of another repository. `agents/openai.yaml` is optional
+display metadata.
 
-This document is self-contained and may be copied into another repository as
-`skills/rust-development/SKILL.md`. Read that repository's instructions first;
-do not assume its toolchain, runtime, licenses or validation policy match another
-project. The optional `agents/openai.yaml` supplies display metadata only.
+## Establish the contract
 
-## 1. Establish the project and documentation
+1. Inspect the working tree, applicable instructions, manifests, lockfiles,
+   toolchain or minimum supported Rust version, targets, features, build
+   scripts and relevant tests. Preserve unrelated edits and the public API,
+   ABI, portability and observed behavior within the requested scope.
+2. Read matching local official documentation before changing Rust code.
+   Use the standard library or `core`/`alloc` API docs, the Reference and
+   the pinned dependency API or source. Consult the Nomicon for unsafe and
+   FFI guidance. Reuse existing docs. Fetch only within authorization, or
+   inspect build scripts and generate matching docs with the approved
+   offline graph if needed. A typical command is
+   `cargo doc --frozen --package <affected-package> --no-deps`.
+3. Use the smallest change that satisfies the contract. Bound conclusions
+   where a required implementation or toolchain fact is unavailable.
+   Documented language rules continue to apply to compiler observations.
 
-Inspect the actual checkout, working tree, applicable instructions, manifests,
-lockfiles, toolchain/MSRV, features, target, build scripts and relevant tests.
-Preserve unrelated edits, public API, ABI, observable behavior and portability
-unless the task authorizes a change. Choose the smallest change that addresses
-the concrete problem; avoid dependencies, global flags and speculative refactors
-introduced solely for style.
+## Write predictable ownership and failure paths
 
-Before changing Rust code, obtain and read the relevant official documentation
-locally: the matching standard library or `core`/`alloc` API docs, the Reference,
-the Nomicon for unsafe/FFI questions, and documentation or pinned source for
-affected dependencies. Reuse already downloaded documentation. Download missing
-docs only within authorized network access; alternatively generate dependency
-docs with the approved toolchain and offline graph after inspecting build
-scripts. `cargo doc --frozen --package <affected-package> --no-deps` is an example,
-not a universal build command. Do not install tools or fetch dependencies implicitly.
+- Borrow with `&str`, `&[T]` or `&T` when the caller can keep ownership.
+  Keep owned data where it must survive callbacks, tasks or retained state.
+  Distinguish shared-handle clones from copying contents. Trace
+  initialization, destruction and resize through success, failure and
+  thread transfer.
+- Represent absence with `Option` and recoverable failure with `Result`.
+  Preserve error context without leaking secrets. Use `?` where
+  propagation preserves the contract. Handle fallible external input and
+  exhaustion explicitly. Reserve fail-fast behavior for justified
+  invariants or deliberate controls within ABI and project policy.
+  Preserve a required abort boundary.
+- Before indexing or constructing a reference, establish the extent,
+  conversion, alignment, initialization, identity and ownership the
+  operation needs. Use checked, saturating or wrapping arithmetic according
+  to the required behavior. Use ordinary arithmetic with justified bounds.
+  A permitted unaligned raw-pointer operation still carries its own validity
+  contract. Numeric address checks do not establish provenance, liveness
+  or aliasing.
 
-Use the Reference and API contracts for language/library requirements; use the
-Nomicon as explanatory guidance. Check the actual version and target when they
-affect a claim. If a required fact remains unavailable, identify that fact and
-bound the change or conclusion instead of guessing. Evidence of compiler behavior
-does not override the documented language contract.
+## Define unsafe and FFI boundaries
 
-## 2. Choose ownership deliberately
+Use safe Rust for any operation it can express. If a required operation
+needs unsafe, explain why, keep the block local, add a `// SAFETY:`
+justification and document caller obligations under `# Safety` on
+affected interfaces. Consider bounds, alignment, initialization, validity,
+aliasing, lifetime, synchronization and failure paths. Performance,
+borrowing friction and passing tests do not justify unsafe on their own.
+Use safe upstream APIs where practical. Review new upstream unsafe code
+for actual necessity and document the obligations.
 
-Consider `&str`, `&[T]` and `&T` for borrowed inputs. Avoid unnecessary allocation
-and copying without contorting lifetimes or removing ownership needed by tasks,
-callbacks or retained state. Distinguish shared-handle clones from payload copies.
-Preserve initialization, destruction and allocation-lifetime contracts through
-resize, failure and cross-thread transfer. Bounds safety alone does not establish
-that an allocation is still alive.
+Check native signatures, calling convention, layout, buffer extents,
+ownership, callbacks and reentry. Define what may happen on cancellation,
+exceptions, thread exit or nonlocal jumps. Prevent prohibited control transfer
+across Rust frames. Release locks and metadata access before permitted
+callbacks, and confine instrumentation exemptions to the required edge.
+Verify allocation-size, alignment and dependent-bound annotations on zero,
+overflow and allocation failure. Exercise instrumented consumers separately.
 
-## 3. Represent expected failure explicitly
+Compare OS selectors and layouts with the target UAPI. Track actual error
+and permission changes, and inherited state across fork. Report header
+conformance, shim responses and live runtime observations with their own scope.
 
-Use `Result` for recoverable failure, `Option` for absence and `?` where propagation
-preserves the contract. Retain useful error context without exposing secrets.
-Avoid `unwrap`, `expect` and panics for fallible external input, I/O or resource
-exhaustion. An explained, proven internal invariant or deliberate fail-fast test
-may justify a panic only where project policy and the ABI allow it. Preserve a
-required abort/fatal path rather than introducing unwinding or recovering from
-corrupted allocator state. Never silently convert an error into a success value.
+## Preserve concurrency and dependency policy
 
-## 4. Validate boundaries, geometry and arithmetic
+Keep lock order and each ownership transition consistent. Explain publication,
+memory order, reclamation and fork behavior for custom atomic protocols.
+Prefer established safe primitives. Bound task and channel growth under
+external input. Move blocking I/O and substantial CPU work out of an async
+executor. Avoid ordinary mutex guards across `.await`. When an async guard
+must span suspension, check ordering and cancellation.
 
-Validate foreign input before constructing references or indexing metadata.
-Check extents, address/size conversions, alignment, initialization and ownership
-at the boundary that relies on them. Use constrained types where they prevent
-invalid states. Choose checked, saturating or wrapping arithmetic according to
-the contract; retain ordinary arithmetic only with a justified bound and the
-required overflow policy. Do not add unchecked indexing to avoid a bounds check.
+Keep pinned revisions, original history, notices and license terms. Compare
+the old and proposed upstream files and identify what enters the resolved
+features and active backends. Use reviewed permissive terms under the project's
+license policy, with MIT preferred where eligible. Resolve unknown terms and
+excluded disclosure obligations before import. Use maintained cryptographic
+libraries. Do not add a hand-rolled primitive or construction, or imply an
+unverified audit or distribution clearance.
 
-Keep alignment obligations even on hardware that tolerates unaligned accesses.
-An explicitly unaligned raw-pointer operation can be valid under its own API
-contract; creating an unaligned Rust reference is not made valid by that hardware.
-Validate pointer provenance, liveness and aliasing separately from address ranges.
+Regenerate affected lockfiles under the required network policy. Check paths,
+versions and active features with Cargo metadata. Verify maintained vendor
+patches and imported trees exactly. Leave vendor sources out of broad
+formatting and project-owned lint policy.
 
-## 5. Require a reason and contract for unsafe operations
+## Verify the actual output
 
-Use safe Rust whenever it can satisfy the required operation. Never introduce
-unsafe solely for performance, to suppress a diagnostic or to bypass borrowing.
-For unavoidable unsafe, state why safe alternatives cannot perform the operation,
-keep the scope local, add `// SAFETY:` justifications and provide `# Safety`
-caller obligations for unsafe functions and relevant unsafe interfaces/traits.
-Trace bounds, alignment, validity, initialization, aliasing, lifetime,
-synchronization and failure paths. A comment or passing test is not proof.
-
-Prefer safe dependency APIs and review their active implementation, features and
-unsafe obligations. Do not silently accept new upstream unsafe code; justify why
-the required operation cannot be provided safely or choose a maintained safe
-alternative. Never implement cryptographic primitives or invent constructions;
-use reviewed integration of maintained upstream libraries without claiming an
-unverified current audit status. Apply the dependency license policy, prefer MIT
-and permitted permissive alternatives, and exclude new bundled dependencies with
-source-disclosure terms. Resolve unknown terms before import. Preserve pins,
-licenses, notices and required history; document maintained vendor changes and
-verify exact imported trees. Do not infer distribution clearance from a manifest.
-
-## 6. Define concurrency and foreign-call behavior
-
-Preserve lock order and ownership serialization. Justify custom atomic protocols,
-including publication, ordering, reclamation and fork behavior; prefer established
-safe primitives where they satisfy the operation. Bound task and channel growth
-when inputs can drive it. Keep blocking I/O and substantial CPU work off an async
-executor; use a suitable blocking facility or bounded CPU pool. Avoid ordinary
-mutex guards across `.await`; evaluate ordering and cancellation even when an
-async mutex intentionally spans an await.
-
-For FFI, check signatures, calling conventions, layouts, buffers, callbacks,
-reentry and allocation ownership. Define cancellation, exceptions, thread exit
-and nonlocal-jump behavior. Do not allow unwinding or other control transfers
-across Rust frames whose contract forbids them. Release allocator locks and
-metadata access before permitted external callbacks. Keep any instrumentation
-exemption specific to a justified boundary.
-
-## 7. Verify the changed behavior under the supported configurations
-
-Run the repository's documented checks and relevant fixtures. Add regression
-coverage for meaningful behavior changes, including failure and boundary cases;
-avoid tests that merely restate implementation or add work for a prose-only edit.
-Adapt commands to the actual workspace rather than pasting a universal command:
+Select the repository's tests for the changed behavior and supported profiles.
+Use targeted regression coverage for meaningful edge or failure paths. For
+prose edits check the claims and commands. Example commands for a compatible
+Cargo workspace:
 
 ```sh
 cargo fmt --package <owned-package> --check
@@ -124,40 +106,25 @@ cargo clippy --offline --locked --package <owned-package> --all-targets --no-dep
 cargo test --offline --locked --package <owned-package>
 ```
 
-Retain all mandated lint groups, warning policies, compiler hardening and complete
-native matrices. Format and lint owned code without rewriting vendor trees.
-Keep production and debug/UB-instrumented profiles separate. Exercise required
-feature/target combinations and both supported C++ libraries for relevant FFI
-changes. A Cargo-only build may not validate the shipped mixed-language artifact.
+Resolve the placeholders before execution. Use the required release and test
+profiles, lints and compiler hardening. Mixed-language builds need checks on
+their final artifact and applicable C++ libraries. Run Miri, sanitizers or
+other verifiers only within the user's authorized scope. Keep required
+diagnostics on. Capture terminal results and tool, input, config and binary
+provenance. An interrupted prefix or a modeled branch has limited coverage.
 
-Use Miri, sanitizers or other checkers only when authorized and applicable; an
-explicit prohibition remains in force. Do not disable checks to hide a failure.
-Accept reports only after their required terminal checks, retain source,
-configuration, toolchain and binary provenance, and reject interrupted prefixes.
-State what ran and what remains unvalidated. Tests cannot establish blanket
-soundness, and compiler instrumentation cannot establish hardware enforcement.
+For optimization, compare representative workloads under matched tools and
+configuration. Report actual variation and measured outcomes. Use baseline
+CPU for distribution unless deployment calls for a specific target.
+Retain required full LTO. Avoid replacing synchronization, allocators or
+data structures without evidence.
 
-## 8. Measure optimization and inspect security-sensitive output
+For erasure, identify the required byte extent and inspect optimized code
+under the release profile. Choose a documented guaranteed-erasure mechanism
+where the contract requires it. Ordinary dead stores can disappear, and an
+erasure primitive can leave registers, spills and implicit copies. Report
+confidentiality, spatial checks and lifetime as separate properties.
 
-Benchmark representative workloads before and after performance changes. State
-the workload, configuration, variability and limits; do not invent speed ratios
-or infer allocator speed from unrelated compiler probes. Preserve required
-full-LTO and release flags. Do not select `target-cpu=native` for distributed
-binaries without a deployment requirement. Avoid speculative replacement of
-locks, hashers, allocators or data structures.
-
-For security-sensitive erasure, identify the required byte extent and inspect
-optimized output under the actual release/LTO settings. Use an appropriate
-guaranteed-erasure mechanism or justified existing primitive; ordinary dead-store
-zeroing can disappear. An erasure primitive does not replace required copying
-and does not by itself erase every register, spill or implicit compiler copy.
-Keep confidentiality, spatial integrity and lifetime guarantees distinct.
-
-## Record the result
-
-Explain the concrete behavior, relevant evidence, assumptions and unresolved
-obligations in plain language. Keep documentation and commit messages consistent
-with the final implementation; omit conversational instructions and unsupported
-claims about safety, performance, licensing or deployment. Sign, sign off and
-attribute commits as the repository requires, using only supplied attribution
-values. Publish only within the task's authorization.
+Summarize observable behavior, verified evidence and remaining obligations.
+Use the repository's explicit signing, sign-off and attribution rules.
+Publish only the authorized changes.

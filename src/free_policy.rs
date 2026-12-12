@@ -17,6 +17,11 @@ struct Choice {
     choice: AtomicU8,
     _padding: [u8; 4095],
 }
+impl Choice {
+    fn is_frozen(&self) -> bool {
+        self.choice.load(Ordering::Acquire) & FROZEN != 0
+    }
+}
 #[repr(align(4096))]
 struct PolicyPage {
     shared: AtomicPtr<Choice>,
@@ -51,7 +56,7 @@ static irralloc_type_policy_page: PolicyPage = PolicyPage {
     authority: AtomicPtr::new(core::ptr::null_mut()),
 };
 static INITIALIZE: InitLock = InitLock::new();
-static PENDING: AtomicUsize = AtomicUsize::new(0);
+static PENDING_SHARED_MAPPING: AtomicUsize = AtomicUsize::new(0);
 static PENDING_AUTHORITY: AtomicUsize = AtomicUsize::new(0);
 static PENDING_FILE: AtomicI32 = AtomicI32::new(-1);
 static CONFIGURE: Mutex<()> = Mutex::new(());
@@ -61,6 +66,8 @@ pub const REALLOC: u32 = 2;
 pub const REFCOUNT: u32 = 4;
 const MASK: u32 = FREE | REALLOC | REFCOUNT;
 const FROZEN: u8 = 8;
+const AUTHORITY_GRANTED: u8 = 1;
+
 fn choice() -> Option<&'static Choice> {
     let pointer = irralloc_type_policy_page.shared.load(Ordering::Acquire);
     if pointer.is_null() {
@@ -72,11 +79,15 @@ fn choice() -> Option<&'static Choice> {
         Some(unsafe { &*pointer })
     }
 }
-fn protect_child() {
+fn protect_child_view() {
     if irralloc_type_policy_page.owner.load(Ordering::Relaxed) != os::process_id()
         && let Some(page) = choice()
     {
-        os::protect_required(core::ptr::from_ref(page).expose_provenance(), os::PAGE, 1);
+        os::protect_required(
+            core::ptr::from_ref(page).expose_provenance(),
+            os::PAGE,
+            os::PROT_READ,
+        );
     }
 }
 fn has_authority() -> bool {
@@ -88,41 +99,33 @@ fn has_authority() -> bool {
     // aligned read-only anonymous page. Ordinary Linux clears it across every
     // fork. Explicit gVisor compatibility clears it in the libc child callback;
     // raw clone lacks that guarantee (see docs/GVISOR.md).
-    unsafe { (*pointer).load(Ordering::Relaxed) == 1 }
+    unsafe { (*pointer).load(Ordering::Relaxed) == AUTHORITY_GRANTED }
 }
-pub fn initialize() {
+
+fn discard_unpublished_policy() {
     if choice().is_some() {
-        protect_child();
         return;
     }
-    let _guard = INITIALIZE.lock(|| {
-        if choice().is_none() {
-            let pending = PENDING.swap(0, Ordering::Relaxed);
-            if pending != 0 {
-                os::unmap(pending, os::PAGE * 3);
-            }
-            // Never unmap the pending writer by an inherited address. DONTFORK
-            // may already have removed it, and another child mapping can own
-            // that hole. If fork preceded the advice, retain at most three
-            // inaccessible pages: write access is enabled only after DONTFORK.
-            let authority = PENDING_AUTHORITY.swap(0, Ordering::Relaxed);
-            if authority != 0 {
-                os::unmap(authority, os::PAGE);
-            }
-            let fd = PENDING_FILE.swap(-1, Ordering::Relaxed);
-            if fd >= 0 {
-                os::close_policy_file(fd);
-            }
-        }
-    });
-    if choice().is_some() {
-        protect_child();
-        return;
+    let shared = PENDING_SHARED_MAPPING.swap(0, Ordering::Relaxed);
+    if shared != 0 {
+        os::unmap(shared, os::POLICY_MAPPING_BYTES);
     }
-    os::check_platform();
-    let mut rng = Random::empty();
-    rng.initialize();
-    let authority = os::reserve(os::PAGE, &mut rng)
+    // Leave the inherited writer address alone. DONTFORK may have removed
+    // the mapping, so another child mapping can own that hole. If fork
+    // preceded DONTFORK, at most three inaccessible pages are retained.
+    // Write access is enabled only after the advice.
+    let authority = PENDING_AUTHORITY.swap(0, Ordering::Relaxed);
+    if authority != 0 {
+        os::unmap(authority, os::PAGE);
+    }
+    let fd = PENDING_FILE.swap(-1, Ordering::Relaxed);
+    if fd >= 0 {
+        os::close_policy_file(fd);
+    }
+}
+
+fn initialize_authority_page(rng: &mut Random) -> *mut AtomicU8 {
+    let authority = os::reserve(os::PAGE, rng)
         .unwrap_or_else(|| os::fatal("failed to reserve type policy authority"));
     PENDING_AUTHORITY.store(authority, Ordering::Release);
     os::wipe_on_fork(authority, os::PAGE);
@@ -130,44 +133,68 @@ pub fn initialize() {
     let authority = os::pointer::<AtomicU8>(authority);
     // SAFETY: initialization exclusively owns a committed, aligned, zero-valid
     // AtomicU8 page. It becomes immutable before any shared Choice publication.
-    unsafe { (*authority).store(1, Ordering::Relaxed) };
-    os::protect_required(authority.expose_provenance(), os::PAGE, 1);
+    unsafe { (*authority).store(AUTHORITY_GRANTED, Ordering::Relaxed) };
+    os::protect_required(authority.expose_provenance(), os::PAGE, os::PROT_READ);
+    authority
+}
+
+fn map_policy_views(rng: &mut Random) -> (usize, usize) {
     let fd = os::policy_file();
     PENDING_FILE.store(fd, Ordering::Release);
-    let writer = os::reserve_policy(os::PAGE * 3, fd, &mut rng)
+    let writer_mapping = os::reserve_policy(os::POLICY_MAPPING_BYTES, fd, rng)
         .unwrap_or_else(|| os::fatal("failed to reserve type policy writer"));
-    os::exclude_from_fork(writer, os::PAGE * 3);
-    os::protect_required(writer + os::PAGE, os::PAGE, os::RW);
+    os::exclude_from_fork(writer_mapping, os::POLICY_MAPPING_BYTES);
+    let writer_page = writer_mapping + os::PAGE;
+    os::protect_required(writer_page, os::PAGE, os::RW);
     os::seal_policy_file(fd);
-    os::protect_required(writer + os::PAGE, os::PAGE, 1);
-    let base = os::reserve_policy(os::PAGE * 3, fd, &mut rng)
+    os::protect_required(writer_page, os::PAGE, os::PROT_READ);
+    let shared_mapping = os::reserve_policy(os::POLICY_MAPPING_BYTES, fd, rng)
         .unwrap_or_else(|| os::fatal("failed to reserve shared type policy"));
-    PENDING.store(base, Ordering::Release);
-    let page = base + os::PAGE;
+    PENDING_SHARED_MAPPING.store(shared_mapping, Ordering::Release);
+    let shared_page = shared_mapping + os::PAGE;
     // Start read-only in every process, including children that fork before
     // lazy allocator initialization. Only the owner temporarily enables writes
     // while CONFIGURE and the registered fork gate serialize its selection.
-    os::protect_required(page, os::PAGE, 1);
+    os::protect_required(shared_page, os::PAGE, os::PROT_READ);
     os::close_policy_file(fd);
     PENDING_FILE.store(-1, Ordering::Relaxed);
+    (writer_page, shared_page)
+}
+
+pub fn initialize() {
+    if choice().is_some() {
+        protect_child_view();
+        return;
+    }
+    let _guard = INITIALIZE.lock(discard_unpublished_policy);
+    if choice().is_some() {
+        protect_child_view();
+        return;
+    }
+
+    os::check_platform();
+    let mut rng = Random::empty();
+    rng.initialize();
+    let authority = initialize_authority_page(&mut rng);
+    let (writer_page, shared_page) = map_policy_views(&mut rng);
     irralloc_type_policy_page
         .owner
         .store(os::process_id(), Ordering::Relaxed);
     irralloc_type_policy_page
         .writer
-        .store(os::pointer::<Choice>(writer + os::PAGE), Ordering::Relaxed);
+        .store(os::pointer::<Choice>(writer_page), Ordering::Relaxed);
     irralloc_type_policy_page
         .authority
         .store(authority, Ordering::Relaxed);
     irralloc_type_policy_page
         .shared
-        .store(os::pointer::<Choice>(page), Ordering::Release);
+        .store(os::pointer::<Choice>(shared_page), Ordering::Release);
     os::protect_required(
         core::ptr::addr_of!(irralloc_type_policy_page).expose_provenance(),
         os::PAGE,
-        1,
+        os::PROT_READ,
     );
-    PENDING.store(0, Ordering::Relaxed);
+    PENDING_SHARED_MAPPING.store(0, Ordering::Relaxed);
     PENDING_AUTHORITY.store(0, Ordering::Relaxed);
 }
 pub fn selected() -> u32 {
@@ -176,13 +203,12 @@ pub fn selected() -> u32 {
     })
 }
 pub fn strict(operation: u32) -> bool {
-    selected()
-        & if operation == REFCOUNT {
-            MASK
-        } else {
-            operation
-        }
-        != 0
+    let strict_mask = if operation == REFCOUNT {
+        MASK
+    } else {
+        operation
+    };
+    selected() & strict_mask != 0
 }
 pub fn configure(mode: u32) -> i32 {
     if mode & !MASK != 0 {
@@ -194,22 +220,19 @@ pub fn configure(mode: u32) -> i32 {
     // This also avoids touching a fork-excluded writer after raw fork, where
     // allocator atfork callbacks did not reset private initialization gates.
     if let Some(page) = choice() {
-        let error = if page.choice.load(Ordering::Acquire) & FROZEN != 0 {
-            Some(os::EALREADY)
-        } else if !has_authority() {
-            Some(os::EPERM)
-        } else {
-            None
-        };
-        if let Some(error) = error {
-            os::set_errno(error);
+        if page.is_frozen() {
+            os::set_errno(os::EALREADY);
+            return -1;
+        }
+        if !has_authority() {
+            os::set_errno(os::EPERM);
             return -1;
         }
     }
     state::ready_for_policy();
     let _guard = CONFIGURE.lock();
     let page = choice().unwrap_or_else(|| os::fatal("missing type policy"));
-    if page.choice.load(Ordering::Acquire) & FROZEN != 0 {
+    if page.is_frozen() {
         os::set_errno(os::EALREADY);
         return -1;
     }
@@ -241,7 +264,11 @@ pub fn configure(mode: u32) -> i32 {
         Ordering::Release,
     );
     compiler_fence(Ordering::SeqCst);
-    os::protect_required(core::ptr::from_ref(writer).expose_provenance(), os::PAGE, 1);
+    os::protect_required(
+        core::ptr::from_ref(writer).expose_provenance(),
+        os::PAGE,
+        os::PROT_READ,
+    );
     compiler_fence(Ordering::SeqCst);
     os::set_errno(saved);
     0
@@ -283,10 +310,10 @@ pub unsafe fn child_fork() {
             // this published, aligned private page was committed before fork.
             // Its COW write affects only this child and precedes all policy use.
             unsafe { (*authority).store(0, Ordering::Relaxed) };
-            os::protect_required(address, os::PAGE, 1);
+            os::protect_required(address, os::PAGE, os::PROT_READ);
         }
     }
-    protect_child();
+    protect_child_view();
 }
 // The small policy mapping is created even in lazy allocator builds, before a
 // normal application can fork. Slab and type metadata remain lazily initialized.

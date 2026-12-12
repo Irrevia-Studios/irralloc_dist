@@ -15,7 +15,7 @@ DRIVER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(DRIVER)
 COMPLETION = (
     b'PASS real slab/type/sample/large/reference/mutex bookkeeping '
-    b'under the interpreter-only OS model\n'
+    b'under the modeled OS\n'
 )
 
 

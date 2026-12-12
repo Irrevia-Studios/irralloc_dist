@@ -27,8 +27,10 @@ __attribute__((no_sanitize("cfi-icall", "function"))) static void
 invoke_handler(std::new_handler handler) {
   handler();
 }
-static void *allocate(const typed_alloc_descriptor_v1 *type, size_t n,
-                      size_t alignment, bool typed = false) {
+__attribute__((alloc_size(2), alloc_align(3), malloc,
+               returns_nonnull)) static void *
+IRRALLOC_SIZED_BY(n) allocate(const typed_alloc_descriptor_v1 *type, size_t n,
+                              size_t alignment, bool typed = false) {
   for (;;) {
     void *p = typed ? __typed_alloc_v1_aligned_alloc(type, alignment, n)
                     : irralloc_aligned_alloc(alignment, n);
@@ -40,8 +42,10 @@ static void *allocate(const typed_alloc_descriptor_v1 *type, size_t n,
     invoke_handler(handler);
   }
 }
-static void *allocate_nothrow(const typed_alloc_descriptor_v1 *type, size_t n,
-                              size_t alignment, bool typed = false) noexcept {
+__attribute__((alloc_size(2), alloc_align(3), malloc)) static void *
+IRRALLOC_SIZED_BY_OR_NULL(n)
+    allocate_nothrow(const typed_alloc_descriptor_v1 *type, size_t n,
+                     size_t alignment, bool typed = false) noexcept {
   try {
     return allocate(type, n, alignment, typed);
   } catch (...) {
@@ -115,36 +119,44 @@ IRRALLOC_PUBLIC void operator delete[](void *p, std::align_val_t a,
 }
 #endif
 extern "C" {
-void *__typed_alloc_v1__Znwm(const typed_alloc_descriptor_v1 *d, size_t n) {
+void *IRRALLOC_SIZED_BY(n)
+    __typed_alloc_v1__Znwm(const typed_alloc_descriptor_v1 *d, size_t n) {
   return allocate(d, n, 16, true);
 }
-void *__typed_alloc_v1__Znam(const typed_alloc_descriptor_v1 *d, size_t n) {
+void *IRRALLOC_SIZED_BY(n)
+    __typed_alloc_v1__Znam(const typed_alloc_descriptor_v1 *d, size_t n) {
   return allocate(d, n, 16, true);
 }
-void *__typed_alloc_v1__ZnwmRKSt9nothrow_t(const typed_alloc_descriptor_v1 *d,
-                                           size_t n, const std::nothrow_t &) {
+void *IRRALLOC_SIZED_BY_OR_NULL(n)
+    __typed_alloc_v1__ZnwmRKSt9nothrow_t(const typed_alloc_descriptor_v1 *d,
+                                         size_t n, const std::nothrow_t &) {
   return allocate_nothrow(d, n, 16, true);
 }
-void *__typed_alloc_v1__ZnamRKSt9nothrow_t(const typed_alloc_descriptor_v1 *d,
-                                           size_t n, const std::nothrow_t &) {
+void *IRRALLOC_SIZED_BY_OR_NULL(n)
+    __typed_alloc_v1__ZnamRKSt9nothrow_t(const typed_alloc_descriptor_v1 *d,
+                                         size_t n, const std::nothrow_t &) {
   return allocate_nothrow(d, n, 16, true);
 }
-void *__typed_alloc_v1__ZnwmSt11align_val_t(const typed_alloc_descriptor_v1 *d,
-                                            size_t n, std::align_val_t a) {
+void *IRRALLOC_SIZED_BY(n)
+    __typed_alloc_v1__ZnwmSt11align_val_t(const typed_alloc_descriptor_v1 *d,
+                                          size_t n, std::align_val_t a) {
   return allocate(d, n, static_cast<size_t>(a), true);
 }
-void *__typed_alloc_v1__ZnamSt11align_val_t(const typed_alloc_descriptor_v1 *d,
-                                            size_t n, std::align_val_t a) {
+void *IRRALLOC_SIZED_BY(n)
+    __typed_alloc_v1__ZnamSt11align_val_t(const typed_alloc_descriptor_v1 *d,
+                                          size_t n, std::align_val_t a) {
   return allocate(d, n, static_cast<size_t>(a), true);
 }
-void *__typed_alloc_v1__ZnwmSt11align_val_tRKSt9nothrow_t(
-    const typed_alloc_descriptor_v1 *d, size_t n, std::align_val_t a,
-    const std::nothrow_t &) {
+void *IRRALLOC_SIZED_BY_OR_NULL(n)
+    __typed_alloc_v1__ZnwmSt11align_val_tRKSt9nothrow_t(
+        const typed_alloc_descriptor_v1 *d, size_t n, std::align_val_t a,
+        const std::nothrow_t &) {
   return allocate_nothrow(d, n, static_cast<size_t>(a), true);
 }
-void *__typed_alloc_v1__ZnamSt11align_val_tRKSt9nothrow_t(
-    const typed_alloc_descriptor_v1 *d, size_t n, std::align_val_t a,
-    const std::nothrow_t &) {
+void *IRRALLOC_SIZED_BY_OR_NULL(n)
+    __typed_alloc_v1__ZnamSt11align_val_tRKSt9nothrow_t(
+        const typed_alloc_descriptor_v1 *d, size_t n, std::align_val_t a,
+        const std::nothrow_t &) {
   return allocate_nothrow(d, n, static_cast<size_t>(a), true);
 }
 void __typed_alloc_v1__ZdlPv(const typed_alloc_descriptor_v1 *d,

@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tomllib
 import tarfile
-from miri_check import NIGHTLY, NIGHTLY_COMMIT
+from miri_check import NIGHTLY, NIGHTLY_COMMIT, NIGHTLY_MANIFEST_SIGNATURE_SHA256
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -112,7 +112,8 @@ def main():
     native = json.loads(command(['git', 'show', checkpoint + ':' + args.native_manifest])['stdout'])
     runtime = [f for f in native['files'] if f['path'].startswith(('src/', 'native/', 'include/', 'vendor/', 'rust/'))
                or f['path'] in ['Cargo.toml', 'Cargo.lock', 'build.py', 'build.rs', 'hardening.py',
-                               'core_sysroot.py', 'rustc_policy.py', 'toolchain.py', 'elf_layout.py', '.cargo/config.toml']]
+                               'core_sysroot.py', 'rustc_policy.py', 'rust_lint_policy.py',
+                               'toolchain.py', 'elf_layout.py', '.cargo/config.toml']]
     require(runtime and all(sha(ROOT / f['path']) == f['sha256'] for f in runtime),
             'Native runtime/vendor/build inputs changed; refresh native evidence first')
     report['native_checkpoint'] = dict(commit=checkpoint, manifest=args.native_manifest,
@@ -120,6 +121,8 @@ def main():
 
     release_manifest = Path(args.release_manifest).resolve()
     release_signature = Path(args.release_signature).resolve()
+    signature_sha256 = sha(release_signature)
+    require(signature_sha256 == NIGHTLY_MANIFEST_SIGNATURE_SHA256, 'Nightly release signature checksum mismatch')
     signature = command(['gpg', '--batch', '--status-fd', '1', '--verify', release_signature, release_manifest])
     require(release_signature_matches(signature['stdout']), 'Wrong release signer')
     manifest = tomllib.loads(release_manifest.read_text())
@@ -129,7 +132,7 @@ def main():
     rustc = command([toolchain / 'bin/rustc', '-Vv'])
     require(NIGHTLY_COMMIT in rustc['stdout'] and rustc['stdout'] == report['rustc'], 'Interpreter compiler mismatch')
     tooling = dict(date=manifest['date'], release_key_fingerprint=RELEASE_KEY,
-                   manifest_sha256=sha(release_manifest), signature_sha256=sha(release_signature),
+                   manifest_sha256=sha(release_manifest), signature_sha256=signature_sha256,
                    signature_check=signature, rustc=rustc,
                    cargo=command([toolchain / 'bin/cargo', '--version']),
                    miri=command([toolchain / 'bin/cargo', 'miri', '--version'], tool_env),

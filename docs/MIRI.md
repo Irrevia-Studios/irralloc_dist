@@ -1,48 +1,38 @@
-# Miri bookkeeping checks
+# Verify Rust bookkeeping with Miri
 
-Miri interprets Rust's mid-level intermediate representation to detect selected
-undefined behavior (UB), including invalid memory accesses, aliasing violations
-and data races. irralloc's harness imports actual allocation bookkeeping modules
-and replaces operating-system mapping, state and futex operations with models.
-This makes those modules executable under Miri while keeping the native library
-and Linux protection paths in the native test suites.
+Miri interprets Rust intermediate representation to detect selected undefined
+behavior (UB), including invalid memory use, aliasing violations and data races.
+The irralloc harness imports real bookkeeping modules and models mapping,
+state and futex boundaries. Use native tests to verify the deployed DSO,
+kernel protections and C/C++ interfaces.
 
-## Toolchain and profile
+## Run the pinned interpreter
 
-The pin is nightly-2026-11-28 for x86-64 Linux, Rust 1.102.0-nightly at commit
-`c82ce15637153c025d29abbaff6035a177361788`. Use matching Cargo, miri-preview,
-rust-src and rust-std. The runner and exporter share this pin from
-`tests/miri_check.py`. Install its components without changing the release tools:
+The runner and exporter share nightly-2026-12-12 for x86-64 Linux, Rust
+1.102.0-nightly at `cb1dc3302d6e598161c726988f4a6257fe5f2a74`. Keep the
+interpreter and release tools separate.
 
 ```sh
-rustup toolchain install nightly-2026-11-28 --profile minimal \
+rustup toolchain install nightly-2026-12-12 --profile minimal \
   --component miri,rust-src,rustfmt,clippy --no-self-update
-```
-
-The runner finds it under `RUSTUP_HOME/toolchains`, with `~/.rustup` as the
-default Rustup home. `--toolchain` or `IRRALLOC_MIRI_TOOLCHAIN` selects an explicit
-installation. The source bundle's vendored standard-library dependencies supply
-a dedicated offline Cargo home for sysroot setup. They are toolchain components
-outside the allocator's frozen local graph.
-
-The `miri` profile in `tests/miri/Cargo.toml` uses optimization level zero, debug
-information, debug assertions, overflow checks and unwinding for the host
-fixture. Miri supplies its own compiler wrapper and sysroot. Native code-generation
-flags for control-flow integrity and hardware entry instrumentation do not apply
-to the interpreted executable. Production builds retain their own profile.
-
-## Borrow models and scheduling
-
-Stacked Borrows and Tree Borrows are alternative models of Rust pointer aliasing.
-The workflow runs each model in its own job, with 64 scheduling seeds, a positive
-trace case and three expected-UB probes. Both jobs must pass. A local invocation
-can run both models:
-
-```sh
 python3 tests/miri_check.py --seeds 64
 ```
 
-The common checking flags are:
+The runner looks in `RUSTUP_HOME/toolchains`, defaulting to `~/.rustup`.
+Use `--toolchain` or `IRRALLOC_MIRI_TOOLCHAIN` to select an explicit install.
+Match Cargo, miri-preview, rust-src and rust-std. Sysroot setup uses its
+own offline Cargo home with the source bundle's vendored std dependencies.
+Those are separate from the allocator graph. The `miri` Cargo profile uses
+optimization level zero, debug info/assertions, overflow checks and unwind
+behavior for the host interpreter. Native CFI and CET flags apply in their
+separate compilation profile.
+[Harness manifest](../tests/miri/Cargo.toml) · [Runner pin](../tests/miri_check.py)
+
+## Check both borrow models
+
+Stacked Borrows and Tree Borrows model pointer aliasing. CI runs each in a
+separate job with 64 scheduling seeds, one positive trace and three expected-UB
+controls. Both jobs must complete. The common flags are:
 
 ```text
 -Zmiri-strict-provenance
@@ -54,93 +44,69 @@ The common checking flags are:
 -Zmiri-max-extra-rounding-error
 ```
 
-Tree Borrows also enables `-Zmiri-tree-borrows` and
-`-Zmiri-tree-borrows-implicit-writes`. The corpus uses seeds `0..64` and
-`-Zmiri-many-seeds-keep-going`. Aliasing, alignment, data-race, weak-memory and
-leak checks remain enabled. Strict-initialization and extra constant-evaluation
-checks are enabled. Compile-time layout seed 20261016 is independent of the
-scheduling seeds.
+Tree Borrows adds `-Zmiri-tree-borrows` and
+`-Zmiri-tree-borrows-implicit-writes`. The corpus explores seeds `0..64` by
+default with `-Zmiri-many-seeds-keep-going`. Aliasing, alignment, race,
+weak-memory and leak checks remain enabled. Strict-init and extra const-eval
+checks are enabled. Layout seed 20261016 is a separate compiler option.
+Increasing scheduling seeds increases explored schedules without establishing
+exhaustiveness.
 
-Preemption is set to 1.0. More seeds explore more schedules without establishing
-exhaustive coverage. Failure/address-reuse probabilities are modeling choices;
-forcing every weak compare-exchange to fail can prevent progress.
+## Interpret the model boundary
 
-## Modeled execution
+| What runs | Verification scope |
+| --- | --- |
+| Slab, type, sample and large bookkeeping | Permanent type/entry placement, quarantine, trim, recycled storage and large-table growth. |
+| Owner, counted references and resize | Held extents, moving-copy retirement, state changes and release. Trace cases use destructive retirement and corpus seeds use compiler ownership. |
+| Type and process state | Claim registration versus allocation, checked record selection, alias and allowance bookkeeping, and privileged address retirement. |
+| Mutex and related primitives | Modeled scheduling of real mutex and admission code, random streams, geometry, division and memory helpers. |
 
-The harness exercises slabs, types, sampling, large ownership tables, mutexes,
-references, randomness, division, memory helpers, configuration, geometry,
-runtime policy and unsafe-allowance bookkeeping. Its cases include permanent
-type/entry placement, quarantine and trim, moving-copy retirement, held shrink
-tails, class-bin publication, contention, explicit aliases, nested allowances
-and privileged never-reuse transitions. Compiler-assurance cases exercise immutable
-selection, record/version independence and registration versus allocation races.
-Trusted-access cases exercise both outcomes of the reproducibly seeded lottery
-and uncounted slab/sample release, coverage-only counted references and
-privileged diagnostic opt-out. The model selects a lottery rate of eight;
-native profiles separately cover rate-one checking and corruption diagnostics.
-Trace cases select destructive
-retirement; corpus seeds select compiler ownership because those process modes
-cannot coexist.
+The fixture has two arenas, a 64 KiB type pool, eight sample slots and reduced
+quarantine. Adjacent tags are checked on every eligible release. One common
+slab configuration has four 16384-byte slots. A hundred live large entries
+trigger growth from 128 to 256 entries. Trusted-access cases use a lottery
+rate of eight and cover both outcomes, uncounted slab/sample release,
+coverage-only references and privileged override. Native profiles cover
+other sizes, explicit rate-one checks and additional diagnostics.
 
-The model uses two arenas, a 64 KiB type pool, eight sample slots and shortened
-quarantine queues. Adjacent-canary checks run on every eligible release. Its
-ordinary slab class has 16384-byte slots and four slots per slab. One hundred
-live large entries trigger ownership-table growth from 128 to 256. Native
-profiles cover the other size classes and configurations.
+The OS model issues pointers with preserved provenance through `with_addr`.
+It checks modeled extent, alignment and state at issuance. Its registry
+retains Rust backing until cleanup and adds synchronization to mapping
+paths. It cannot revoke an issued raw pointer or reproduce a kernel fault.
+The real mutex and admission contention tests have independent paths.
+Bootstrap, actual map/protect/unmap, MPK, fork callbacks, FILE output,
+hardware enforcement and the native ABI remain outside interpreter
+execution. [Native and model scope](VERIFICATION.md)
 
-Registered page-aligned Rust allocations retain pointer provenance. The pointer
-shim uses `with_addr`, and strict-provenance checking remains enabled. The model
-checks extents, alignment, writable/mapped state and purge zeroing when pointers
-are issued. Shadow page state cannot revoke an already-issued raw pointer.
-Modeled unmaps retain Rust backing until cleanup, so they cannot reproduce
-kernel access faults. The registry mutex also adds synchronization around modeled
-mapping paths. Actual mutex and reference-admission contention tests do not rely
-on that registry.
+## Accept only a completed report
 
-Miri does not execute the native application binary interface, actual mapping
-or protection calls, partial kernel unmaps, memory protection keys,
-bootstrap/policy/fork registration, statistics FILE output or C++ code. It does
-not evaluate native control-flow instrumentation or hardware enforcement.
-The production exposed-provenance boundary requires its own caller and operating
-system contracts. An interpreter pass cannot establish a full-allocator
-absence-of-UB guarantee.
+Require the intended UB diagnostic and failing exit for each isolated
+use-after-free, alias and data-race control. Positive commands must exit
+successfully and emit exactly the expected completion lines. A full two-model
+record has 128 positive seed completions, two positive traces and six
+expected-UB rejections. A partial prefix leaves the profile incomplete.
 
-## Diagnostics and completion
+Trace cases use `MIRI_LOG=trace` and verbose Cargo output. Corpus runs
+normally use `MIRI_LOG=warn` and the same checking flags. Retained logs
+default to the first 16 KiB and last 1 MiB of each stream, with full byte
+counts and SHA-256 hashes. `--corpus-log-level trace --full-traces` retains
+full corpus logs and can consume substantial disk. CI retains excerpts.
 
-Each model's isolated probes contain deliberate use-after-free, conflicting
-mutable aliases and non-atomic cross-thread writes. The driver requires the
-expected Miri diagnostic as well as a failing exit status. Acceptance of any
-probe fails the profile.
-
-Trace probes and positive trace smoke use `MIRI_LOG=trace`, verbose Cargo output
-and full backtraces. The multi-seed corpus uses `MIRI_LOG=warn` with the same
-checking flags and backtraces. Logging changes diagnostic volume. By default,
-the driver retains the first 16 KiB and final 1 MiB of each stream, complete
-stream byte counts and SHA-256 hashes, and compressed excerpts.
-`--corpus-log-level trace --full-traces` requests full corpus traces; CI retains
-bounded excerpts.
-
-Results default to `builds/miri`. Input hashes are checked before completion is
-recorded. A positive command must exit successfully and print exactly one full
-completion line for a trace run or the requested number of lines for the seed
-corpus. Interrupted commands and partial seed prefixes cannot count as passes.
-For a two-model export, completion requires 128 positive seed completions, both
-positive traces and all six expected-UB rejections.
-
-Completed work can be continued without repeating a valid completed model:
+Continue a completed model without rerunning it:
 
 ```sh
 python3 tests/miri_check.py --models stacked --seeds 64 --output builds/miri
 python3 tests/miri_check.py --resume --models tree --seeds 64 --output builds/miri
 ```
 
-Resume validates source/configuration identity, tool versions and executable
-hashes, command/seed coverage, and retained diagnostics. Reports publish
-atomically. Incomplete commands run again. `tests/miri_resume_check.py` exercises
-continuation rejection rules without treating an interrupted prefix as evidence.
+Resume checks identical source and settings, matching tool versions and hashes,
+coverage of the recorded seeds and intact diagnostics. Reports publish
+atomically. Incomplete commands run again.
+[Resume checks](../tests/miri_resume_check.py)
 
-`tests/record_miri.py` exports complete two-model results. It rechecks the release
-signature, component hashes, compiler identity and frozen local graphs, and
-compares runtime/vendor/build inputs to the supplied native checkpoint. Copied
-Miri documentation retains its original licenses alongside the exported record.
-Native and interpreter results retain their own source and execution identities.
+Use [record_miri.py](../tests/record_miri.py) to export both completed
+models. It checks the nightly manifest signature's pinned SHA-256 before
+GnuPG verifies the manifest. It also verifies the component hashes, local
+graphs and matching native checkpoint inputs. Exported upstream documentation
+keeps its adjacent licenses. Native and interpreter records keep their own
+source and execution identities.

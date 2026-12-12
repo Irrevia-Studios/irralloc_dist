@@ -1,9 +1,13 @@
-The recipe requires the official LLVM and Rust installations identified by
-packaging/official-toolchain.json. Set IRRALLOC_LLVM_ROOT and IRRALLOC_RUST_ROOT
-to those installation prefixes. Matching Clippy, Rustfmt and rust-src are
-required. These external toolchain prerequisites are checked by the recipe;
-debian/control supplies the remaining host packaging dependencies.
+Debian and Ubuntu source builds
 
-Cargo builds offline. Retain the complete vendor trees and packaging/rust-notices
-in source distributions. See docs/DISTRO_PACKAGES.md for build commands and the
-explicit nocheck option for packaging-only validation.
+Provision the upstream LLVM and Rust installations pinned in
+packaging/official-toolchain.json before running dpkg-buildpackage. Set
+IRRALLOC_LLVM_ROOT and IRRALLOC_RUST_ROOT to their absolute prefixes. Supply
+matching Cargo, Clippy, Rustfmt, host std and rust-src. The configure step
+validates the selected files. debian/control declares the other packaging
+dependencies.
+
+Keep the full vendor trees and packaging/rust-notices in a source archive.
+Cargo resolves the frozen local graph offline. docs/DISTRO_PACKAGES.md gives
+the binary package and nocheck commands and explains the separate
+installed-package smoke check.

@@ -5,7 +5,7 @@
     "oneOf": [
       {
         "type": "object",
-        "description": "A source-grounded vulnerability demonstrated by source and observed evidence.",
+        "description": "A source-grounded vulnerability that was independently demonstrated.",
         "properties": {
           "verdict": {
             "type": "string",

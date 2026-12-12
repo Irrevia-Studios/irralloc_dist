@@ -1,153 +1,105 @@
 # Allocation paths and synchronization
 
-irralloc groups threads' small allocations into arenas with independently
-locked size classes. A slab is a region divided into equal-sized slots for one
-class; its metadata records the type and allocation-interface version assigned
-to it. This permanent assignment prevents other records from reusing its pages.
+irralloc chooses storage by size, alignment, type/entry identity and process
+policy. Arena locks serialize small-object bookkeeping. Independent locks cover
+guarded samples and large mappings.
 
-irralloc routes small allocations through per-arena slab classes, large
-allocations through guarded mappings, and selected types through permanent
-private small-object domains.
-
-| Path | Storage and ownership |
+| Path | Placement and capacity |
 | --- | --- |
-| Common slab regions | 49 default classes through 128 KiB, or 37 through 16 KiB. Each slab has a permanent type/entry owner; per-type lists share class locks, random-number generators (RNGs) and quarantine infrastructure. |
-| Isolated small types | Private lazy class reservations selected before the first allocation attempt. The same slab lifecycle applies. |
-| Sampled small allocations | Bounded single-page slots with inaccessible neighbors and a protected free FIFO. |
-| Large / over-aligned allocations | Independent guarded mappings recorded in a separate locked ownership table. |
-| Ordinary zero-size objects | Freeable slots in inaccessible storage. Over-aligned zero-size requests can have positive capacity. |
+| Shared slabs | Four arenas by default. Each arena supports 49 classes through 128 KiB or 37 through 16 KiB with extended classes disabled. Each slab owns a single type/entry record for life. |
+| Private slabs | Selected known types get lazy private class reservations. The same slab, ownership and reference rules apply. |
+| Guarded samples | Eligible shared requests enter a bounded one-page pool with inaccessible neighbors and a protected free queue. |
+| Large and over-aligned requests | Independent guarded mappings with a separate ownership table. Large sizes use four-per-doubling rounding or page rounding. |
+| Ordinary zero-size requests | Freeable slots in inaccessible storage. Over-aligned zero-size calls can have positive capacity. |
 
-Nonzero small requests include the configured eight-byte canary before class
-selection. Aligned classes preserve power-of-two alignment through one page;
-larger alignment uses the large path. Large sizes use four-per-doubling rounding
-or page rounding, according to configuration.
+Nonzero small requests include the configured eight-byte canary in class
+selection. Alignments through a page can use aligned classes. Larger alignments
+use the large path. Threads use their assigned arena for ordinary typed and
+generic traffic. Multiple arenas can reduce lock contention and increase the
+number of live type/arena/class combinations. Existing type/class bins use
+direct indices and need no global-table lookup. [Geometry and bounds](CONFIGURATION.md) ·
+[Placement guarantees](ISOLATION.md)
 
-Ordinary small allocations use the allocating thread's assigned arena, including
-known typed records shared by many threads. Each arena retains permanent per-type
-slab ownership; sharing an arena never allows different records to share a slab.
-Explicit private domains retain their own selected classes. Thread sharding can
-increase the number of live type/arena/class combinations and their cached pages;
-`CONFIG_N_ARENA` bounds that space/concurrency tradeoff.
-Each record holds compact direct arena indices; arena rows and size-class list
-heads are created only when used. Existing-bin lookup needs no additional
-global lock or hash-table search.
-Private selection adds separate regions to permanent slab segregation. Mutable
-allocation state is accessed under nonallocating, cache-line-aligned mutexes backed by Linux futex waits. Guards are
-thread-bound and expose values only while holding the corresponding lock.
+## What survives reuse
 
-## Metadata
+The allocator keeps state, slab metadata, alternating large tables and the type
+pool in a guarded reservation separate from user storage. It commits pages on
+demand. Descriptor text, type records and type-specific list heads remain for
+process lifetime. Slab ownership is recorded once per slab and survives purge
+and recommit. Four-byte optional reference entries live in arrays that can
+recycle after whole-slab release.
 
-Allocator state, slab metadata, alternating large tables and the type pool occupy
-a guarded reservation separate from user storage. Pages are committed on demand.
-Descriptor/text records and type-specific slab list heads remain for process
-lifetime. Type/entry ownership is stored once per slab, not in per-slot arrays,
-and is never cleared by quarantine, trim or physical-page purge. Optional
-reference arrays use four-byte entries and recycle after full slab release.
-Detached reference arrays and recycled allowance nodes mask their next links
-with the link storage address shifted right by 12. Null links are encoded too;
-list heads and links in active allowance chains remain ordinary addresses.
-Decoding precedes the existing full-extent/alignment checks and rejects direct
-self-links before publishing the next head. This inexpensive positional XOR is
-noncryptographic obfuscation: an address disclosure reveals the mask, and
-range-valid corruption or longer cycles can remain possible. It adds no
-authentication and does not change public allocation pointers.
-The default pool cap is 32 GiB of reserved virtual space. Interning folds the
-32-byte digest as four words into a noncryptographic bucket index; bucket
-matches still require the complete identity, entry version, flags and layout.
-Bucket collisions never share a type record or allocation placement. A published
-ordinary/private domain choice is read with Acquire ordering; only the initial
-zero selection races a compare-exchange against explicit isolation. Version and
-identity validation share one checked immutable record within each operation.
-Generic null-descriptor routing returns before entering the interning frame.
+Type interning folds the 32-byte digest to select a bucket, then checks the
+entire identity, entry version, flags and layout. Bucket collisions still
+produce separate records. The default guarded type pool reserves 32 GiB.
+Null-descriptor generic calls bypass interning. A record's ordinary/private
+routing choice is published atomically and read with Acquire ordering.
 
-Final slab reclamation uses the cleared-retirement flag already read by the
-same operation under the class lock. Lookup returns a consumed owner snapshot
-carrying the reference state read under that lock. Free/reference updates reuse
-it only within the same uninterrupted locked operation; moving resize reacquires
-a fresh snapshot at completion. Attached-array bounds remain checked, and lookup
-reuses its already validated slab metadata.
+Detached reference-array and allowance free-list links use positional XOR
+with the storage address shifted right by 12. Decoding precedes range,
+alignment and self-link validation. The mask is recoverable from the address,
+and range-valid corruption can evade these checks. User pointers are unchanged.
 
-Explicit free revokes allowances once under the owning allocation lock; final
-reference release and moving resize perform their own revocation before
-reclamation. New allowance registration takes the same lock.
+## What the locks protect
 
-Dirty bits are tracked only when `CONFIG_ZERO_ON_ALLOC=true` and
-`CONFIG_ZERO_ON_FREE=false`; other configurations do not consult them.
+- Slab classes own their list lengths, slot state, reference arrays,
+  random streams and quarantine operations. The selection window is bounded.
+  Partial-list choice draws an offset within that window; fresh selection
+  inserts inaccessible slab ranges. Unused-slab scanning is bounded by
+  the reuse delay plus selection window.
+- A slab operation consumes its checked owner and reference snapshot under the
+  same lock. Moving resize reacquires the lock and rechecks the source before
+  completion. Allowance registration uses the owner lock. Explicit free,
+  final release and moving resize revoke the applicable allowances before
+  reclaiming storage.
+- Large mappings use power-of-two open-addressed tables. Rehash commits an
+  alternate table before switching to it under the large lock. Geometry uses the
+  compiled stride and alignment, which can vary with Rust layout randomization.
+- Cache-line-aligned mutexes use Acquire/Release handoff. An uncontended
+  acquisition avoids the waiting frame. The contended path spins within a bound
+  before entering Linux futex waits and wakes a waiter on contended release.
 
-Each class caches its fixed region/slab capacity, scaled random/FIFO quarantine
-lengths and permanent type-bin row at initialization. Compiled array extents
-bound the cached lengths; slot/address validation and current committed-metadata
-and address-overflow checks remain on access.
-Class selection considers a bounded window of partial, cached or protected
-slabs. Each per-type partial list maintains its length under the class lock.
-Selection draws a uniform offset within the live window, then traverses only
-through that offset. Checked count updates and per-node metadata bounds remain
-required. Unused-slab selection admits at most the configured window of eligible
-slabs and scans at most the reuse delay plus that window, allowing selection
-past a recently freed prefix. Fresh placement inserts randomized inaccessible
-slabs, with a maximum usable run set by `CONFIG_GUARD_SLABS_INTERVAL`.
-Quarantine and empty-slab ages count operations in the owning class.
+Class metadata caches fixed geometry, quarantine lengths and permanent bin
+indices. Each metadata access still checks current committed bounds. Dirty bits
+are consulted only when zero-on-allocation is enabled and zero-on-free is off.
+Reuse and empty-slab delay are counted in class operations.
+[Unsafe access requirements](UNSAFE.md) · [References and retirement](REFERENCE_COUNTS.md)
 
-Large ownership uses power-of-two open-addressed tables. Lookup rejects empty
-and deleted sentinels. Rehash commits an alternate table before publishing it
-and revokes the old table under the same lock. Table capacity is bounded by the
-configured class-region backing size and compiled Region stride. Internal Rust
-layouts are randomized per build; explicit alignment, zero-valid mapping fields
-and size_of/align_of geometry remain required. Fixtures read compiled policy
-offsets from private ELF metadata rather than C declaration order.
+## Initialization, randomness and fork
 
-The uncontended mutex path excludes the spinning/waiting frame. The futex mutex
-tries a bounded spin for a short uncontended-state holder before
-entering the wait protocol. Observing existing waiters enters that protocol
-immediately. Successful acquisition retains Acquire ordering, unlocking retains
-Release ordering, and the contended state still triggers a wake.
+The early constructor establishes shared policy. `CONFIG_SELF_INIT` selects
+early or lazy allocator-state creation. During atfork registration, native
+thread-local storage permits synchronous libc allocation by the initializer.
+Other threads wait for publication. A child can recover unpublished private
+initialization based on the process ID.
 
-## Randomness
+Linux `getrandom` supplies 40 seed bytes. Software ChaCha8 fills a 1024-byte
+cache and reseeds after 256 KiB of output. Derived streams consume separate
+parent material. Uniform sampling uses a full-width multiply and rejection.
+Persistent state stores primitive arrays and scalars; temporary seeds, RNGs and
+replaced caches are erased through zeroize.
 
-Linux getrandom supplies 40-byte seed material. Software ChaCha8 produces a
-1024-byte cache and reseeds after 256 KiB. Derived streams consume distinct parent
-material. Native-word uniform sampling uses a full-width multiply and rejection
-step. Persistent mmap state stores primitive arrays and scalars, avoiding an
-assumed upstream RNG layout. Temporary seeds, RNG objects and replaced caches
-use zeroize.
+Fork closes and drains moving-resize admission, then locks shared policy,
+domains, samples, large ownership, isolated/shared classes, the allowance
+registry and the type pool in order. The parent releases the locks and reopens
+admission. The child resets private locks and counters, reseeds allocation RNGs
+and retains the shared policy choice. Allocations and reference counts follow
+the address-space copy. [Process policy](RUNTIME_POLICY.md) · [Linux interfaces](KERNEL_API.md)
 
-## Initialization and fork
+## Native boundaries
 
-An early constructor creates the sealed shared type-policy mappings. Allocator
-state is early or lazy according to `CONFIG_SELF_INIT`. During registration of
-atfork handlers, initializer-local native thread-local storage (TLS) permits synchronous libc allocation
-without exposing partially built state to other threads. Bootstrap gates use
-process IDs so a child can recover unpublished private initialization state.
+The C adapter exports standard allocation interfaces and thread-local helpers.
+The C++ adapter handles allocation exceptions, `new_handler` retry and delete
+variants. One private wrapper exempts the application-supplied `new_handler`
+call from closed-unit indirect-call checks. The Rust core aborts on panic.
 
-Fork holds the initialization gate, closes and drains sharded moving-resize
-admission, then locks policy configuration, domains, samples, large ownership,
-isolated/shared classes, unsafe-token registry and the type pool. The parent releases those gates and
-reopens admission. The child resets private locks and admission counters,
-reseeds allocation RNGs and retains the shared policy choice. User allocations
-and counted references follow the forked address-space copy.
+The Rust global-allocator adapter uses one process routing identity. For an
+over-aligned resize it allocates, copies and frees under the existing typed
+interfaces. Both adapters use the same startup-linked library.
+[Native and compiler protections](HARDENING.md) · [Rust integration](RUST.md)
 
-## Native boundary
-
-The no_std GlobalAlloc adapter uses one process routing identity and preserves
-over-alignment through allocate/copy/free when resizing. It does not embed the
-core in Rust applications. [RUST.md](RUST.md) covers startup integration.
-
-C adapters expose the standard symbol families and initial-exec TLS helpers.
-C++ adapters implement allocation exceptions, new_handler retry and delete
-variants. The Rust allocator does not unwind. One private C++ callback wrapper
-exempts the application new_handler from closed-unit indirect-call CFI; other
-native checks remain active.
-
-Combined Rust/C/C++ LTO and protection limits are detailed in
-[HARDENING.md](HARDENING.md). [UNSAFE.md](UNSAFE.md) identifies the conditions on
-mapping and foreign-pointer operations.
-
-## Optional process policy
-
-runtime.rs holds irreversible new-allocation policy and approximate waste/guard
-counters. references.rs records compiler ownership and destructive-retirement
-state inline in the count word. interop.rs indexes counted unsafe allowances by
-serial and allocation generation in the existing bounded metadata pool; owner
-locks precede registry and pool locks. Aliases use immutable directed pair nodes
-under the type-pool lock. No new external dependencies or global heap allocations
-are introduced. Full semantics are in [RUNTIME_POLICY.md](RUNTIME_POLICY.md).
+`src/runtime.rs` publishes irreversible new-allocation policy. `src/references.rs`
+packs ownership and destructive retirement into the reference word.
+`src/interop.rs` tracks generation-bound allowances in the bounded type pool.
+Directed alias registration also uses permanent type-pool records.
+[Public contracts](CONTRACT.md)

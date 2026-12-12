@@ -1,23 +1,22 @@
-# Using irralloc as a Rust global allocator
+# Use irralloc as a Rust global allocator
 
-`rust/irralloc-allocator` implements `core::alloc::GlobalAlloc`, the interface
-Rust uses for global heap allocation. It is a `no_std` library, so its runtime
-code does not depend on the Rust standard library.
-It dynamically links an existing `libirralloc.so`. Its Cargo build script only
-selects a library search directory; it does not compile the allocator core.
-The build script uses host `std`; the adapter's runtime code uses `core` alone.
-The adapter does not instrument the application's own code.
-The dynamically linked shared object (DSO) retains its Linux, libc and selected C++ runtime requirements. This is
-not a freestanding allocator for targets without that runtime.
+Choose `irralloc_allocator::Irralloc` if the application can use one
+startup-linked `libirralloc.so` on x86-64 Linux. The adapter implements
+`core::alloc::GlobalAlloc`. Its runtime uses `core` with `no_std` and has
+no Rust dependencies. Its build script uses the host standard library to
+select a library search path. Build the allocator DSO separately.
+[Platform prerequisites](BUILD.md#prerequisites)
 
-Add the local crate to the application's manifest:
+## Build and link
+
+Add the local adapter from the same checkout as the shared library:
 
 ```toml
 [dependencies]
 irralloc-allocator = { path = "/absolute/path/to/irralloc/rust/irralloc-allocator" }
 ```
 
-Select it once in the application:
+Register it once in the application:
 
 ```rust
 use irralloc_allocator::Irralloc;
@@ -26,85 +25,70 @@ use irralloc_allocator::Irralloc;
 static ALLOCATOR: Irralloc = Irralloc;
 ```
 
-Build the DSO with the combined-LTO driver, then supply its directory while
-building and starting the application:
+Build the shared library from the allocator checkout:
 
 ```sh
 BUILD_DIR=build-production python3 build.py
 export IRRALLOC_LIB_DIR="$PWD/build-production"
 ```
 
-From the application directory in the same shell:
+From the application directory and the same shell:
 
 ```sh
 cargo build --release --offline
 LD_LIBRARY_PATH="$IRRALLOC_LIB_DIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./target/release/application
 ```
 
-Run the Cargo command from the application directory with an absolute
-`IRRALLOC_LIB_DIR`. A linker rpath or a system loader configuration can replace
-`LD_LIBRARY_PATH`. The adapter creates a startup DT_NEEDED dependency on
-`libirralloc.so`; later `dlopen` is unsupported by the DSO's NOOPEN policy.
-Use one allocator per address space, including all native dependencies. Pointers
-must return to their owning allocator. This crate does not configure another
-global allocator or make independently loaded allocators interoperable.
+Use an absolute `IRRALLOC_LIB_DIR`. A linker rpath or system loader path
+can supply runtime resolution. The executable records a `DT_NEEDED` entry
+for `libirralloc.so` and the library requires startup loading. Return pointers
+to the allocator that owns them. The native libc and selected C++ runtime
+requirements apply to the combined library.
 
-The adapter requests one random 32-byte process routing identity at startup.
-The DSO interns it before publishing it for allocation. All threads and adapter
-instances use that same identity. Ordinary allocations use each thread's assigned
-arena while retaining that shared identity. Ordinary typed routing keeps small objects
-in separate slabs from generic native allocation and other typed records;
-startup does not call `isolate_type` or select a private region. This is
-process-level segregation, with no per-Rust-type identity
-or instrumentation of Rust calls/references. GlobalAlloc cannot distinguish safe
-from unsafe callers; both use the same routing identity. Rust lifetimes, unsafe
-code and payload synchronization remain the application's responsibility.
+## Allocation and resize
 
-The adapter uses the existing typed operations internally and a private versioned
-descriptor bridge supplied by the matching DSO; use both from the same checkout.
-The bridge copies scalar identity data without exposing metadata pointers. Its
-initialization is allocation-free and serialized by the DSO's existing domain
-lock and fork handlers, with no adapter-local once lock. Initialization never
-falls back to generic storage. Private-type count and private-region budget do
-not constrain this ordinary routing identity, so the adapter also works with
-private regions disabled. Ordinary class capacity and type-metadata limits still
-apply. Exhaustion returns null to Rust allocation
-APIs, which can invoke the allocation error handler.
-
-Fork inherits the identity, so inherited Rust
-allocations remain freeable. New child allocations share that inherited identity;
-exec initializes a fresh random identity. This is not a secret authentication
-token, and cooperative native code can explicitly use the same descriptor.
-The adapter does not enable compiler reference management or strict process policy.
-
-## Allocation behavior
-
-| GlobalAlloc method | Native operation |
+| Rust operation | Behavior |
 | --- | --- |
-| alloc | Aligned allocation under the Rust process identity; size need not be an alignment multiple. |
-| alloc_zeroed | Native calloc through alignment 16; aligned allocation followed by an exact-extent zero fill above 16. |
-| dealloc | Typed native free under the same Rust identity. |
-| realloc through alignment 16 | Native realloc, preserving the old allocation on failure. |
-| realloc above alignment 16 | Allocate with the original alignment, copy min(old size, new size), then free the original only after success. |
+| `alloc` | Aligned native allocation. The request need not be a multiple of alignment. |
+| `alloc_zeroed` | Native calloc through alignment 16. Above 16, aligned allocation followed by an exact-extent zero fill. |
+| `dealloc` | Typed native free using the same routing identity. |
+| `realloc` through alignment 16 | Native realloc. Failure retains the old allocation. |
+| `realloc` above alignment 16 | Allocate with the original alignment, copy the smaller requested extent, and free the source only after success. Both allocations can occupy storage during the move. |
 
-Allocation failure returns null. Rust allocation APIs may invoke their allocation
-error handler when they receive null. GlobalAlloc's caller contracts still apply:
-nonzero valid sizes, live original base/layout on resize and deallocation, valid
-new geometry, and exclusive access while resizing. Over-aligned realloc requires
-temporary storage for both allocations; it does not promise an in-place resize.
+Failure returns null through `GlobalAlloc`. Rust allocation APIs can call
+their allocation error handler in response. Resize and free require the live
+base and its original layout. Supply valid nonzero sizes, satisfy new layout
+geometry and hold exclusive access during resize.
+[Adapter implementation](../rust/irralloc-allocator/src/lib.rs)
 
-## Verification
+## Routing and fork
+
+A private versioned bridge in the matching DSO interns one random 32-byte
+identity for the process. The bridge copies scalar data. It allocates no
+user storage and uses the existing DSO domain lock and fork handlers.
+All threads share the identity and usually use their assigned arenas.
+Small objects occupy permanently separate slabs from generic native and
+other typed records. The adapter selects no private region, so its identity
+works with private regions disabled. Ordinary class and metadata capacity
+still apply, and initialization cannot fall back to generic storage.
+
+Fork retains the identity so inherited allocations stay freeable. Exec starts
+a new identity. Cooperative native code can use the same descriptor. The
+adapter selects neither per-language-type identities nor compiler access
+assurances, and makes no process strictness or reference-mode selection.
+Rust lifetimes and payload synchronization remain application obligations.
+
+## Verify a completed build
 
 ```sh
 python3 tests/wrapper_check.py --build-dir build-production
 ```
 
-The fixture starts a real Rust application using this global allocator, verifies
-its ELF dependency, compiles a no_std downstream crate, and exercises Box, Vec,
-threads, zeroing, nine alignments, growth and shrink. It also checks one identity
-across threads and fork, and page separation from generic native storage. Run
-the same fixture with private-type capacity and budget disabled to check that
-startup requires no private region. Native mmap fault injection
-checks both realloc paths for preservation of the original bytes and allocation
-size after a failed replacement. The adapter's five Clippy groups run with
-`--no-deps -D warnings`. The bookkeeping Miri model does not execute this adapter or its native DSO calls.
+The fixture checks the ELF dependency, a downstream `no_std` consumer, Box,
+Vec, threads, zeroing, nine alignments, resize, fork and separation from
+generic storage. Run it on a build with private type capacity and budget
+disabled to verify the ordinary routing path. Native fault injection confirms
+that both resize paths preserve old bytes and size when replacement fails.
+The adapter uses all five owned Clippy lint groups with `--no-deps -D warnings`.
+The Miri bookkeeping harness covers a separate execution boundary.
+[Verification scope](VERIFICATION.md) · [Miri scope](MIRI.md)

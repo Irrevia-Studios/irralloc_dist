@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 import hardening
 import toolchain
 from process_policy import build_timeout, decoded_output
+from rust_lint_policy import RUST_LINT_FLAGS, with_owned_rust_lints
 from validation import require
 import record_miri
 from elf_layout import allocated_sections, read_layout
@@ -111,6 +112,19 @@ class BuildScripts(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('response files are unsupported', result.stderr)
         self.assertNotIn('Traceback', result.stderr)
+
+    def test_rustc_lint_policy_only_targets_owned_sources(self):
+        for source in ('src/lib.rs', 'tests/miri/main.rs', 'tests/lock_errno.rs'):
+            with self.subTest(source=source):
+                command = ['rustc', ROOT / source]
+                selected = with_owned_rust_lints(command)
+                self.assertEqual(selected, [*command, *RUST_LINT_FLAGS])
+                self.assertEqual(with_owned_rust_lints(selected), selected)
+        for source in ('build.rs', 'vendor/cfg-if/src/lib.rs', 'rust/irralloc-allocator/src/lib.rs'):
+            with self.subTest(source=source):
+                command = ['rustc', ROOT / source]
+                self.assertEqual(with_owned_rust_lints(command), command)
+        self.assertEqual(with_owned_rust_lints(['rustc', '-vV']), ['rustc', '-vV'])
 
     def test_missing_build_has_no_fixture_side_effects(self):
         for optimized in (False, True):
@@ -243,14 +257,14 @@ class BuildScripts(unittest.TestCase):
         if '--help-hidden' in ' '.join(command):
             return '  --polly  enable Polly'
         if name in ('clang', 'clang++'):
-            return 'clang version 23.1.6'
+            return 'clang version 23.1.7'
         if name == 'rustc':
             return 'rustc 1.100.1'
         if name == 'cargo':
             return 'cargo 1.100.1'
         if name in ('rustfmt', 'cargo-clippy', 'clippy-driver'):
             return name + ' packaged build'
-        return 'LLVM version 23.1.6'
+        return 'LLVM version 23.1.7'
 
     def test_exporter_separates_cet_notes_from_entry_instrumentation(self):
         import record_verification
@@ -275,7 +289,7 @@ class BuildScripts(unittest.TestCase):
     def test_inherited_ready_marker_cannot_skip_version_checks(self):
         with (patch.object(toolchain.shutil, 'which', side_effect=lambda name, **_kw: '/controlled-tools/' + name),
               patch.object(toolchain, 'output', return_value='clang version 99.0.0')):
-            with self.assertRaisesRegex(SystemExit, 'requires Clang 23.1.6'):
+            with self.assertRaisesRegex(SystemExit, 'requires Clang 23.1.7'):
                 toolchain.configure_tools({'PATH': '/controlled-tools', 'IRRALLOC_TOOLS_READY': '7'})
 
     def test_commit_free_rust_rejects_unmatched_packages(self):
@@ -312,7 +326,7 @@ class BuildScripts(unittest.TestCase):
             hardening.configure_rust({'IRRALLOC_LAYOUT_SEED': '18446744073709551615'}, False)
 
     def test_llvm_version_requires_a_complete_version_token(self):
-        for version in ('123.1.60', '23.1.60', '123.1.6', '23.1.6.1'):
+        for version in ('123.1.70', '23.1.70', '123.1.7', '23.1.7.1'):
             def output(command, env):
                 if Path(command[0]).name == 'ld.lld':
                     return 'LLD ' + version
@@ -320,7 +334,7 @@ class BuildScripts(unittest.TestCase):
             with (patch.object(toolchain.shutil, 'which',
                                side_effect=lambda name, **_kw: '/controlled-tools/' + name),
                   patch.object(toolchain, 'output', side_effect=output)):
-                with self.subTest(version=version), self.assertRaisesRegex(SystemExit, 'requires LLVM 23.1.6'):
+                with self.subTest(version=version), self.assertRaisesRegex(SystemExit, 'requires LLVM 23.1.7'):
                     toolchain.configure_tools({'PATH': '/controlled-tools'})
 
     def test_build_deadline_and_timeout_record(self):
@@ -544,7 +558,7 @@ def main():
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(BuildScripts)
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     sources = ['build.py', 'toolchain.py', 'hardening.py', 'process_policy.py', 'validation.py',
-               'rustc_policy.py', 'signature_policy.py', '.github/ci/toolchain.py',
+               'rustc_policy.py', 'rust_lint_policy.py', 'signature_policy.py', '.github/ci/toolchain.py',
                'packaging/check.py', 'verify.py', 'tests/review_check.py', 'tests/record_miri.py',
                'tests/profile_counts.py', 'tests/record_verification.py', 'tests/metadata_pool_check.py',
                'tests/build_script_check.py']

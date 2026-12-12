@@ -26,8 +26,9 @@ fn main() {
     // it does not establish constant-time code generation on other targets.
     macro_rules! nonzero {
         ($(($integer:ty, $constructor:ident)),+) => {$(
+            let one: $integer = 1;
             for bit in 0..<$integer>::BITS {
-                for value in [0, 1, (1 as $integer) << bit, <$integer>::MAX] {
+                for value in [0, one, one << bit, <$integer>::MAX] {
                     for restricted in [value, value >> 1, value & (<$integer>::MAX >> 1)] {
                         assert_eq!(Choice::$constructor(restricted).to_bool(), restricted != 0);
                     }

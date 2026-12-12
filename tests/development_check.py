@@ -63,7 +63,7 @@ def main():
                                '--manifest-path', ROOT / manifest], 'frozen graph ' + manifest))
         members = set(graph['workspace_members'])
         active = {item['name']: item['version'] for item in graph['packages'] if item['id'] not in members}
-        expected = ({'irralloc-allocator': '1.0.0'} if 'tests/rust-wrapper' in manifest
+        expected = ({'irralloc-allocator': '1.0.1'} if 'tests/rust-wrapper' in manifest
                     else {} if 'rust/irralloc-allocator' in manifest else versions())
         check('exact local graph ' + manifest, active == expected and all(item['source'] is None for item in graph['packages']))
     rust = sorted(ROOT.glob('tests/*.rs'))
@@ -71,6 +71,21 @@ def main():
     native = sorted([*ROOT.glob('native/*.[ch]'), *ROOT.glob('native/*.cpp'), *ROOT.glob('include/*.h'),
                      *ROOT.glob('tests/*.[ch]'), *ROOT.glob('tests/*.cpp')])
     run(['clang-format', '--dry-run', '--Werror', *native], 'all owned native formatting')
+    for language, clang, gcc, standards, warnings, compatibility in (
+        ('c', env['CC'], 'gcc', ('c99', 'c11', 'c17'),
+         ('-Wstrict-prototypes', '-Wmissing-prototypes'), ('-Wno-pre-c11-compat',)),
+        ('c++', env['CXX'], 'g++', ('c++11', 'c++14', 'c++17', 'c++20'), (),
+         ('-Wno-c++98-compat', '-Wno-c++98-compat-pedantic')),
+    ):
+        # The typed ABI fixes the reserved names. Earlier dialects are tested
+        # explicitly where supported; newer declarations may use their own syntax.
+        clang_warnings = ('-Weverything', '-Wno-reserved-identifier', *compatibility)
+        for compiler, compiler_warnings in ((clang, clang_warnings), (gcc, ())):
+            for standard in standards:
+                run([compiler, '-std=' + standard, '-Wall', '-Wextra', '-Werror',
+                     '-pedantic-errors', *warnings, *compiler_warnings, '-fsyntax-only', '-x', language,
+                     '-include', ROOT / 'include/irralloc.h', os.devnull],
+                    f'standalone header {Path(compiler).name} {standard}')
     python = sorted([*ROOT.glob('*.py'), *ROOT.glob('tests/*.py'), *ROOT.glob('packaging/*.py')])
     for path in python:
         py_compile.compile(str(path), doraise=True)

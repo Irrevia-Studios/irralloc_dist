@@ -1,139 +1,79 @@
 # irralloc
 
-irralloc replaces the C and C++ allocator on x86-64 Linux and provides a Rust
-global-allocator adapter. Its Rust core manages allocation ownership, size
-classes, reuse delays, guard pages and overwrite-detection canaries. Typed calls
-also record a 32-byte type identity and an allocation-interface version. Small
-allocations with different type/version records occupy permanently distinct
-slabs, which are regions divided into equal-sized slots.
+irralloc is a startup-loaded allocator for x86-64 Linux. It replaces the
+standard C and C++ allocation interfaces, with optional typed calls and a Rust
+global-allocator adapter. A single shared library, `libirralloc.so`, contains
+the Rust core and the native adapters.
 
-Optional counted references retain an allocation's storage after its owner
-releases or moves it. Applications can select stricter type checking for free,
-resize and reference operations. These checks operate at allocator boundaries;
-application code remains responsible for pointer validity, object lifetime and
-concurrent payload access.
-Compiler clients can register [type-wide access assurances](docs/TRUSTED_ACCESS.md)
-as queryable claims. Lifetime claims select uncounted ownership, and coverage
-requires known typed operations. Complete claims select direct canary sampling;
-lifetime plus coverage selects reuse zero-scan sampling. Zeroing and other
-protection contracts remain active.
+Small allocations use slabs, which divide pages into equal-sized slots.
+Each slab stays assigned to one type and allocation-interface version for the
+life of the process. The typed API can retain storage through counted references
+after an owner releases or moves it. Guard pages, delayed reuse and canaries
+limit or detect specific classes of memory errors at allocator boundaries.
+Application code controls pointer validity, object lifetime and payload
+synchronization.
 
-## Build, configure and use
+## Build and load
 
-The supported target is 64-bit x86-64 Linux with 4096-byte pages. Builds require
-Clang/LLVM 23.1.6, Rust/Cargo 1.100.1, matching Clippy, Rustfmt and rust-src,
-Python 3.11 or later, and the native development libraries listed in
-[Build](docs/BUILD.md). Cargo uses the local vendored dependencies offline.
+Use Clang/LLVM 23.1.7, Rust/Cargo 1.100.1 with matching Clippy, Rustfmt and
+rust-src, and Python 3.11 or later. The target requires 4096-byte pages.
+The build uses the frozen local Cargo graph and combines the Rust and native
+inputs through full link-time optimization. See [build prerequisites](docs/BUILD.md#prerequisites).
 
-From the repository root:
+From the root of the source tree:
 
 ```sh
 BUILD_DIR=build-production python3 build.py
 LD_PRELOAD="$PWD/build-production/libirralloc.so" ./application
 ```
 
-The driver builds `libirralloc.so`, a shared library combining the Rust core and
-C/C++ adapters through link-time optimization (LTO). Load it at program startup
-or link it into the program. Rust applications select
-`irralloc_allocator::Irralloc` as their global allocator and link the same library;
-[Rust integration](docs/RUST.md) gives the manifest and loading steps.
+Link the library at build time to select it per program. Rust applications
+declare `irralloc_allocator::Irralloc` as the global allocator and link the
+same library. System preload through `/etc/ld.so.preload` is also supported.
+Startup loading is required. Use one allocator configuration per address space
+and return allocations to their owner. [Rust integration](docs/RUST.md)
 
-Configuration is fixed when the library is built. For example, this selects the
-compiler's baseline CPU and four arenas, the independently locked allocation
-regions assigned to threads:
+## Select a deployment profile
 
-```sh
-CONFIG_NATIVE=false CONFIG_N_ARENA=4 BUILD_DIR=build-portable python3 build.py
-```
-
-The default targets the build CPU. [Configuration](docs/CONFIGURATION.md) lists
-the geometry, canary, quarantine, sampling and protection options. Quarantine
-delays reuse by a bounded number of allocator operations. Runtime type and
-reference policies are described in [API contracts](docs/CONTRACT.md),
-[reference lifetimes](docs/REFERENCE_COUNTS.md) and
-[process policy](docs/RUNTIME_POLICY.md).
-
-## Operating limits
-
-Use one allocator configuration per address space and return allocations to
-their owner. The library requires startup loading; late `dlopen` is unsupported.
-The glibc integration requires glibc 2.36 or later and a loader supporting packed
-relative relocations. Ordinary Linux deployment requires non-executable sealed
-memory-file support. The [gVisor compatibility mode](docs/GVISOR.md) permits
-specific alternatives with a narrower policy-isolation contract.
-
-Default slab regions reserve 12.25 TiB of virtual address space across four
-arenas. Physical pages are committed on demand, and each live type/arena/class
-combination can add fragmentation. One tebibyte (TiB) is 2^40 bytes.
-Geometry, metadata and guard reservations
-must fit the 128 TiB build-time budget; valid individual settings can exceed it
-in combination. References can retain memory indefinitely. Quarantine and
-sampling have finite capacity, and same-type stale pointers can remain usable
-after address reuse. Memory protection keys are opportunistic by default;
-hardware enforcement depends on the CPU, kernel and deployment.
-
-| Task | Reference |
+| Decision | Current behavior |
 | --- | --- |
-| Build, load or package the library | [Build](docs/BUILD.md), [package dependencies](docs/PACKAGE_DEPENDENCIES.md) |
-| Understand allocation and synchronization | [Architecture](docs/ARCHITECTURE.md) |
-| Evaluate protection boundaries and caller obligations | [Hardening](docs/HARDENING.md), [isolation](docs/ISOLATION.md), [unsafe boundaries](docs/UNSAFE.md) |
-| Run checks and interpret results | [Verification](docs/VERIFICATION.md), [Kani and Loom](docs/VERIFICATION.md#rust-verification-with-kani-and-loom), [CI](docs/CI.md), [Miri](docs/MIRI.md) |
-| Measure a workload | [Benchmarking](docs/BENCHMARKS.md) |
-| Inspect dependency pins and source changes | [Dependencies](docs/DEPENDENCIES.md) |
+| Run on machines other than the build host | The default targets the build CPU. Build with `CONFIG_NATIVE=false` to use the compiler baseline. |
+| Set the arena count | Four arenas are enabled by default. The shared slab reservation is 12.25 TiB of virtual address space, with physical pages committed on demand. Each live type/arena/class combination can add fragmentation. |
+| Require metadata protection keys | Memory protection keys (MPK) are opportunistic by default. Enforced mode needs compatible hardware and kernel support. |
+| Deploy with glibc or gVisor™ | The glibc integration requires glibc 2.36 or later and loader support for packed relative relocations. Ordinary Linux needs non-executable sealed policy files. The detected gVisor mode has a narrower policy-isolation contract. |
+| Integrate a compiler | Typed calls can enforce stricter free, resize and reference operations. Compiler clients can register type-wide access claims. Counted ownership collects the last reference. Cycle collection and a compiler plugin are outside the implementation. |
+| Rely on interface stability | The supported standard-library allocator interfaces carry the API and ABI stability guarantee. Other interfaces can change between versions. |
 
-## Integration scope
+[Configuration](docs/CONFIGURATION.md) · [gVisor compatibility](docs/GVISOR.md) ·
+[Process policy](docs/RUNTIME_POLICY.md) · [Compiler access assurances](docs/TRUSTED_ACCESS.md)
 
-irralloc was forked from the GlassROM fork of hardened_malloc. That older
-fork and current upstream hardened_malloc may have diverged, so current
-upstream behavior and changes do not necessarily apply to irralloc.
-irralloc has its own allocator and typed API contracts.
+Storage held by outstanding references can remain allocated indefinitely.
+Quarantine and sampling have finite capacity. A stale pointer can still reach
+a new allocation after same-type address reuse. Browser and PartitionAlloc
+integrations remain unvalidated. Support is limited to x86-64 Linux, and x86
+CHKTAG is outside the current implementation.
 
-Browser and PartitionAlloc integrations have not been validated;
-applications need allocation-contract and dependency review before adoption.
+## Evaluate a build
 
-API and ABI stability are guaranteed only for the supported standard-library
-allocation interfaces. Other interfaces may change between versions. Multiple
-allocators in the same address space are unsupported, including mixed irralloc
-versions or differently configured builds. Separate programs can link different
-variants.
+| Question | Where to verify it |
+| --- | --- |
+| What must each caller provide? | [Allocation interfaces](docs/CONTRACT.md), [reference lifetimes](docs/REFERENCE_COUNTS.md), [unsafe boundaries](docs/UNSAFE.md) |
+| Where do allocations go, and when are they reclaimed? | [Allocation paths](docs/ARCHITECTURE.md), [private regions and samples](docs/ISOLATION.md), [canaries](docs/CANARIES.md) |
+| Which protections need compiler or platform support? | [Hardening](docs/HARDENING.md), [Linux interfaces](docs/KERNEL_API.md), [full LTO](docs/FULL_LTO.md) |
+| What has a result actually exercised? | [Verification](docs/VERIFICATION.md), [Miri](docs/MIRI.md), [CI](docs/CI.md), [benchmarking](docs/BENCHMARKS.md) |
+| Which inputs and notices go into a package? | [Dependencies](docs/DEPENDENCIES.md), [package requirements](docs/PACKAGE_DEPENDENCIES.md), [distribution licenses](docs/DISTRIBUTION_LICENSES.md) |
 
-LD_PRELOAD and /etc/ld.so.preload deployment are supported. The recommended
-approach is to compile variants with the required build flags, install them in
-/usr/lib or beside each program, and select the variant at build-link time.
-Programs with incompatible allocation contracts can keep their existing allocator.
+## Source and reporting
 
-Administrators can restrict reads of /etc/ld.so.preload using root:root ownership
-with 0400, 0600 or 0700 permissions, ACLs, or SELinux/AppArmor policy. Ownership
-alone does not deny reads; loader behavior, privilege and policy need deployment
-validation. This is supported as administrator-controlled deployment, but is
-not recommended as the primary selection mechanism. This repository's tests do
-not establish selective loader behavior for every permission/LSM combination.
-
-Optional cooperative compiler-managed reference counting collects the final
-owning reference. It does not provide cycle collection or a compiler plugin.
-
-x86 CHKTAG support is under development. It is absent from the current supported
-implementation. Other architectures, including 32-bit x86 and ARM64 with MTE or
-EMTE, remain outside scope unless the project adopts a permanent move away from
-x86-64.
-
-## Releases and development history
-
-Public releases are source snapshots.
+Public releases are source snapshots. Irrevia Studios manages access to private
+development history, and access requests are currently closed.
 [Distribution repository](https://github.com/Irrevia-Studios/irralloc_dist)
 
-Irrevia Studios manages access to the development commit history. Requests
-are closed. The studio plans to open requests in the future.
-[Contact Irrevia Studios](https://github.com/Irrevia-Studios)
+Project source is available under the [MIT license](LICENSE). The
+[third-party notices](third_party.md) identify retained terms and attribution.
+Send vulnerability reports through the [private reporting process](security.md).
 
-## License and reporting
-
-Project source uses the [MIT license](LICENSE). Vendored components retain their
-[licenses and notices](third_party.md). Vulnerability reports follow the
-[private reporting policy](security.md).
-
-irralloc is independent of GrapheneOS™ and is neither affiliated with nor endorsed
-by it. The retained GrapheneOS™ copyright notice attributes source work inherited
-through the GlassROM fork. Trademarks belong to their respective owners. See
-[trademarks.md](trademarks.md) for the Google names and gVisor runtime references
-used in this repository.
+irralloc is independent of GrapheneOS™ and is neither affiliated with nor
+endorsed by it. irralloc was forked from the GlassROM fork of hardened_malloc.
+The retained GrapheneOS™ copyright notice attributes inherited source. Current
+upstream behavior may differ. See the [trademark notice](trademarks.md).

@@ -65,7 +65,9 @@ def main():
                  '_topdir ' + str(top), ROOT / 'packaging/fedora/irralloc.spec'], env=env)
             packages = sorted((top / 'RPMS').glob('**/irralloc-*.rpm'))
             library, licenses = Path('/usr/lib64/libirralloc.so'), Path('/usr/share/licenses/irralloc')
-            install = ['rpm', '-Uvh', '--replacepkgs']
+            # Fedora 45 requires signatures by default. This job installs its
+            # own unsigned RPM after checking the SHA-256 of the copied package.
+            install = ['rpm', '-Uvh', '--replacepkgs', '--nosignature']
         else:
             run(['dpkg-buildpackage', '--build=binary', '--no-sign'], cwd=source, env=env)
             packages = sorted(work.glob('irralloc_*.deb'))

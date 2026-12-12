@@ -1,23 +1,22 @@
-# Agent configuration
+# Repository guidance for development agents
 
-Development tools read repository guidance through the entry points described
-below. `AGENTS.md` contains the canonical instructions. `CLAUDE.md` and
-`GEMINI.md` import it; `.github/copilot-instructions.md` supplies the GitHub
-Copilot entry point. These paths use exact filename casing.
+Use the root [AGENTS.md](../AGENTS.md) for the build, validation, attribution
+and publication rules. Each tool finds that guidance through its own entry point.
 
-Use the [offline Kani and Loom commands](VERIFICATION.md#rust-verification-with-kani-and-loom)
-for applicable bookkeeping and concurrency changes. `AGENTS.md` defines
-when heavy Kani tests require explicit approval.
+| Tool | Repository entry point |
+| --- | --- |
+| Codex | [AGENTS.md](../AGENTS.md) |
+| Claude Code | [CLAUDE.md](../CLAUDE.md) imports `@AGENTS.md` |
+| Gemini CLI | [GEMINI.md](../GEMINI.md) imports `@AGENTS.md` |
+| GitHub Copilot | [.github/copilot-instructions.md](../.github/copilot-instructions.md) summarizes the project rules |
+| Gemini Code Assist on GitHub | [.gemini/config.yaml](../.gemini/config.yaml) controls GitHub review behavior and [.gemini/styleguide.md](../.gemini/styleguide.md) describes the review scope |
 
-Gemini CLI loads GEMINI.md as context and supports `@file.md` memory imports.
-The root `@AGENTS.md` import follows its
-[context-file documentation](https://geminicli.com/docs/cli/gemini-md/).
+The GitHub review configuration disables automatic help, summaries and code
+review when a pull request opens. The CLI uses a separate memory import.
+[Gemini CLI context files](https://geminicli.com/docs/cli/gemini-md/) ·
+[Gemini Code Assist review configuration](https://docs.cloud.google.com/gemini/docs/code-review/customize-repo-review)
 
-Gemini Code Assist on GitHub uses a separate repository configuration:
-.gemini/config.yaml and .gemini/styleguide.md. Opening a pull request does not
-request its help, summary or code review. The review guide focuses on allocator
-invariants and refers to the canonical instructions. Its configuration reference
-is the Google
-[repository review documentation](https://docs.cloud.google.com/gemini/docs/code-review/customize-repo-review).
-These GitHub settings do not replace the CLI memory import.
-See [the trademark notice](../trademarks.md) for naming and attribution.
+Keep the exact filenames. Use the [Kani and Loom procedures](VERIFICATION.md#rust-verification-with-kani-and-loom)
+for applicable bookkeeping and concurrency changes. The canonical instructions
+define the approval needed for heavy proof harnesses. Follow the
+[trademark notice](../trademarks.md) when naming third-party tools.

@@ -1,0 +1,14 @@
+[package]
+name = "irralloc-tsan"
+version = "0.1.0"
+edition = "2024"
+description = "ThreadSanitizer fixture for the allocator mutex"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "tsan-gate"
+path = "../tsan_gate.rs"
+
+[profile.release]
+panic = "abort"

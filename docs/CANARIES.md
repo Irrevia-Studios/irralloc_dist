@@ -1,171 +1,100 @@
-# Slot canaries
+# Slab and sample canaries
 
-A canary is an eight-byte value reserved after the usable bytes of a small
-allocation. irralloc compares it during covered operations to detect overwrites
-that reach those bytes. Each slab contains equal-sized slots, and the allocator
-uses distinct active and inactive canary values for live and reclaimed slots.
+irralloc reserves eight trailing bytes on a canaried nonzero small allocation.
+The first byte is zero, which can stop reads that reach a C-string terminator.
+The remaining 56 bits depend on the selected backend. An overwrite is detectable
+when it changes those bytes and an applicable check reaches them.
 
-At final reclamation, shared slots receive an inactive canary. The allocator
-checks it before quarantine release and reuse. Held references keep the active
-canary until reclamation.
-
-Complete [compiler/caller access assurances](TRUSTED_ACCESS.md) select a fresh
-lottery for otherwise applicable direct active-canary checks in slab and sampled
-lookups. `CONFIG_TRUSTED_CANARY_SAMPLE_RATE` defaults to 10000; valid values
-are 1 through 1000000, and one checks every eligible lookup. Incomplete or absent
-claims keep ordinary direct checks. Privileged mode honors the lottery unless
-TRUSTED_OPT_OUT was selected at activation.
-Inactive checks, canary writes and the adjacent-check rules below are unchanged.
-Sampling has no guaranteed detection deadline and does not verify the claims.
-
-Adjacent checking has two build settings. `CONFIG_ADJACENT_CANARY_ALWAYS=true`
-checks on every owner release and final counted-reference release; it defaults
-to false. Otherwise `CONFIG_ADJACENT_CANARY_SAMPLE_RATE` selects one release in N,
-defaulting to 10000. Rate one checks every release and rate zero disables ordinary
-sampling. A single unbiased lottery selects both eligible neighbors. Privileged
-mode always checks, overriding both settings, including an ordinary rate of zero.
-Always, privileged and rate-one selection consume no lottery randomness.
-
-Each selected release checks the two immediate occupied neighbors in the same
-live slab. Ordinary and retained neighbors use
-their active tags; quarantined neighbors use their inactive tags. Both slab
-edges are bounded. Unused slots and destructively cleared retirement are skipped
-because their pages may be protected or purged. Zero-capacity and one-slot slabs,
-sampled pages and large mappings have no adjacent-slot scan. These checks run
-under the owning class lock and read only reserved canary bytes, which application
-payload access must not modify. Existing own-slot, quarantine-release and reuse
-checks remain in force. Corruption is detectable only when a covered check runs;
-this does not scan payloads or neighboring slabs. Canary-disabled builds contain
-no adjacent tags to inspect; privileged mode overrides the two adjacency settings,
-while the existing geometry and accessible-storage rules still apply.
-
-| Storage state | Canary behavior |
+| Storage state | Value and check |
 | --- | --- |
-| Live or held by references | Active value checked by applicable exact-base and checked slab-query operations, with a direct-check lottery for complete access claims. |
-| Reclaimed shared slot | Inactive value checked before release and reuse. |
-| Untouched or physically purged slot | Zero bytes checked before first use; purge clears the initialization bitmap. |
-| Guarded sampled page | Active value while live; final release protects and purges the page. |
-| Zero-capacity slot | Inaccessible; no payload canary. |
+| Live or reference-held slab slot | Active tag. Checked on applicable owner, reference and query paths. |
+| Reclaimed shared slot | Inactive tag. Checked before leaving quarantine and before reuse. |
+| Untouched or purged slot | Zero bytes checked before first use. Purge clears the initialization bitmap. |
+| Guarded sample | Active tag while live. Final reclamation protects and purges the page. |
+| Zero-capacity slot | Inaccessible, with no payload tag. |
 
-With `CONFIG_SLAB_CANARY=true`, nonzero small allocations reserve eight trailing
-bytes. Both active and inactive values start with a zero byte, retaining the
-termination byte used to mitigate unterminated C-string overflows. The other
-56 bits depend on the build-selected backend below.
+Complete [access claims](TRUSTED_ACCESS.md) enable the direct active-tag lottery.
+Its default is 1 in 10000, with `CONFIG_TRUSTED_CANARY_SAMPLE_RATE` from 1
+through 1000000. Privileged `TRUSTED_OPT_OUT` restores eligible direct checks.
+Reference-held retirement retains its active tag until reclamation under the
+default lifetime policy.
 
-## Derivation
+## Adjacent-slot checks
 
-`CONFIG_CANARY_BACKEND` is exactly `siphash`, `chacha` or `xor`; the default is
-`siphash`. Invalid values fail the build. Selection is fixed for the library,
-not a runtime environment or application API. `CONFIG_SLAB_CANARY=false` still
-disables payload canaries independently.
+`CONFIG_ADJACENT_CANARY_ALWAYS=true` selects checks at every owner release
+and final counted release. Otherwise `CONFIG_ADJACENT_CANARY_SAMPLE_RATE`
+selects one in N releases. The default is 10000, zero disables ordinary
+selection and one always selects. Privileged mode forces selection even at
+rate zero. Always, privileged and rate-one checks use no lottery draw.
 
-| Backend | Independent key per state | Derivation |
+One selection covers the immediate eligible neighbors under the same class
+lock. Live and reference-held neighbors use active tags. Quarantined
+neighbors use inactive tags. Checks stay inside the same live slab and skip
+unoccupied and destructively cleared slots. Zero-capacity and one-slot slabs,
+samples, large mappings and canary-disabled builds have no adjacent tags to
+inspect. The check reads only reserved canary bytes.
+[Release and reuse implementation](../src/slab.rs)
+
+## Key, input and backend
+
+Set `CONFIG_CANARY_BACKEND` at build time. The default is `siphash`.
+`CONFIG_SLAB_CANARY=false` disables payload tags independently.
+
+| Backend | Key per state | Stored value |
 | --- | --- | --- |
-| siphash (default) | 128 bits | Borrowed upstream SipHash-2-4 over the 24-byte input; low output byte cleared. |
-| chacha | 256 bits | Upstream XChaCha20Poly1305 with the input as nonce, empty plaintext and associated authenticated data (AAD); first eight tag bytes with low byte cleared. |
-| xor | 64 bits | Key XOR each input word rotated left eight bits; low byte cleared. Linear, explicitly weaker comparison option. |
+| `siphash` | 128 bits | Selected upstream SipHash-2-4, low byte zeroed. |
+| `chacha` | 256 bits | First eight tag bytes from upstream XChaCha20Poly1305 with a 24-byte nonce and empty message/associated data, low byte zeroed. |
+| `xor` | 64 bits | Key XOR the input words rotated left eight bits, low byte zeroed. An explicit linear comparison backend with weaker protection. |
 
-Two independently generated keys select active and inactive states. They are
-initialized before allocator state publication and stored in allocator metadata.
-The SipHash snapshot erases its working state and decoded key words through
-upstream zeroize. The ChaCha path retains enabled upstream erasure. Erasure does
-not guarantee removal of every compiler-created register or spill copy.
+The encoded input is the slot address, permanent type/entry handle and
+allocation nonce, each as an eight-byte little-endian word. Two independent
+keys in allocator metadata distinguish active and inactive state. After
+validating the previous state, a new canaried slab allocation draws a fresh
+64-bit nonce from the class RNG. It remains with that allocation through
+resize, held retirement and reclamation. Sample pages also draw a fresh
+nonce. Fork preserves inherited keys and nonces so inherited objects still
+validate, and reseeds child streams for future allocations.
 
-All backends receive the same explicit 24-byte encoding:
+Selected upstream implementations erase working key material where documented.
+Compiler-created register and spill copies are outside that erasure.
+[Canary implementation](../src/canary.rs) · [Source pins and backends](DEPENDENCIES.md)
 
-| Bytes | Value |
+## Bounded cache for small shared classes
+
+`CONFIG_CANARY_CACHE=true` caches tags for nonzero shared slots up to 512
+bytes. Private classes and larger slots derive tags directly. The cache is
+built out in canary-disabled and cache-disabled builds.
+
+| Slab capacity | Direct-indexed cache banks |
 | --- | --- |
-| 0–7 | Slot address, little-endian. |
-| 8–15 | Permanent interned type/entry record handle, little-endian. |
-| 16–23 | Allocation nonce, little-endian. |
+| Up to 64 slots | 128 |
+| Up to 128 slots | 64 |
+| Up to 256 slots | 32 |
 
-Addresses and type data are public inputs. ChaCha rechecks recompute the tag for
-the same empty message. The class RNG supplies allocation nonces.
+Each hit checks slab base, type handle, slab generation, slot validity and
+the requested state. A bank collision derives a new value and invalidates
+the replaced bank's validity span. Recommit changes its slab identity.
+The class cache has a fixed 70,664-byte enabled representation, with
+demand-backed pages and no per-slab array. Private-domain class reservations
+still include the fixed class representation.
 
-Exact source pins and local changes are recorded in
-[DEPENDENCIES.md](DEPENDENCIES.md) and the provenance ledger. ChaCha and Poly1305
-use their upstream software backends. The limited SipHash adaptation lives in
-[vendor/irralloc-siphash](../vendor/irralloc-siphash/UPSTREAM.md), with source
-attribution, retained licenses and required upstream-comparison guidance. It is
-no_std and forbids unsafe code.
+An allocation validates the previous inactive state before storing the active
+value. Final reclamation can record the inactive value if the slab still owns
+the bank. Free never evicts another slab's bank. On a miss the protected
+per-slot nonce supplies the input. Cache hits still require the actual payload
+tag comparison. [Cache implementation](../src/canary_cache.rs)
 
-## Reclamation and fork
+## Interpret a check
 
-Inactive values are written at actual final reclamation. Payload zero checks
-and dirty-slot zero-on-allocation remain separate. Purge resets the canary
-initialization bitmap, including one-slot slabs still in quarantine.
+Separate padding scans check recorded allocator-owned slack for nonzero bytes.
+Bounds assurances may omit those scans, with privileged `TRUSTED_OPT_OUT`
+restoring them. Zero writes and bytes restored before inspection leave no
+evidence for a zero scan. Independent payload zeroing and write-after-free
+checks still follow the build and record policy.
 
-Every nonzero slab allocation draws a fresh 64-bit nonce from the existing class
-RNG after validating the previous inactive tag and payload. Protected metadata
-retains that nonce through live use, in-place resize, held retirement and final
-reclamation. Reuse refreshes it even when the address, type and slab incarnation
-stay the same. This adds eight bytes per canaried slot; zero-capacity and
-canary-disabled classes omit the nonce array. Slab recommit also changes its
-separate cache-bank incarnation identifier.
-
-Sampled pages receive a fresh nonce per allocation and retain no accessible
-inactive canary after final protection/purge. Large mappings use their existing
-guard and protection rules.
-
-Fork preserves keys and existing nonces so inherited slots still validate.
-Child RNG streams reseed for future nonces. Parent and child therefore share
-canary values for inherited storage.
-
-## Small shared-class cache
-
-`CONFIG_CANARY_CACHE=true` enables a bounded cache for shared classes with
-nonzero slot size through 512 bytes. Private isolation domains and larger classes
-always derive tags directly. `CONFIG_CANARY_CACHE=false` disables the cache.
-
-The cache belongs to the class. Slabs with up to 64, 128 or 256 slots use
-128, 64 or 32 directly indexed banks, respectively. Each slot stores its current
-tag and an active/inactive state bit. A hit checks the full slab base, stored
-type handle, slab generation, validity and requested state. A bank collision
-causes a miss and lazy replacement. Replacement clears only that bank's
-8/16/32-byte validity span; stale tags and state bits cannot satisfy a hit.
-Slot and bank indexing remain checked. The selected canary backend derives
-all tags.
-
-Slab metadata contains no cache array. The enabled class cache has a fixed
-70,664-byte representation, independent of slab/type count. Its backing belongs
-to existing class metadata; untouched array pages remain demand backed. Larger
-classes and private domains never access its tag banks. The disabled cache is
-zero sized. Private-domain class reservations still include the fixed Class
-representation, but no per-slab cache storage is reserved or committed.
-
-Allocation validates the old inactive tag and payload before installing a new
-nonce and caching the new active value for the selected slot. Other slots keep
-their current values. Final reclamation derives the inactive value when needed
-and remembers it only if the same slab still owns its bank; release does not
-evict a different bank owner. A later reuse validates that inactive state before
-replacing it with the next allocation's active value. Missing or wrong-state
-entries derive the required value from the protected per-slot nonce. Preparation
-does not precompute an inactive value that could be evicted before reclamation.
-Payload comparisons, untouched/purged zero-canary
-checks, zeroing, quarantine, reference-held reclamation and ownership rules remain
-in place. Recommit changes the bank identity. Fork retains existing keys, nonces
-and banks; future allocations refresh their selected states normally. Sampled
-allocations keep their separate canary storage.
-
-Metadata disclosure/corruption remains outside the canary protection boundary.
-The cache adds stored tag material within that boundary. Bounds and memory costs
-are explicit; workload benefits require measurement.
-
-## Limits
-
-Allocator-owned class and mapping padding is zeroed and checked against its
-recorded retained boundary. Bounds-assured records may skip padding scans, with
-privileged TRUSTED_OPT_OUT restoring them. Padding checks detect nonzero bytes
-at inspection time. A zero store or a write restored before inspection leaves
-no evidence. Hardware tagging supplies no padding-check exemption.
-
-Canaries detect overwrites that reach their reserved bytes. Checked slab queries apply
-the active-canary policy. Guessing resistance is limited by the 56-bit
-output for the keyed backends. XOR is linear: known inputs and one leaked value
-reveal the corresponding state secret bits, allowing prediction for other slots.
-Its rotation keeps low slot-address bits above the reserved zero byte. XOR
-remains linear. Fresh allocation nonces remove deterministic repetition on
-ordinary slot reuse. Random nonce collisions and 56-bit tag collisions remain
-possible; this does not guarantee unique values. Active and inactive states use
-separate keys and retain their value throughout one allocation's lifetime.
-Arbitrary metadata/key disclosure or corruption is outside this protection.
+Sampling provides no deadline. Nonce or tag collisions remain possible.
+The keyed backends store 56 variable bits. The XOR option is linear and
+known input/output can disclose its corresponding state-secret bits.
+Allocator metadata and key disclosure or corruption lie outside the
+canary's protection boundary. [Check coverage](HARDENING.md) ·
+[Benchmark controls](BENCHMARKS.md)
