@@ -1,3 +1,9 @@
+irralloc (1.0.2-1) unstable; urgency=medium
+
+  * Bump version to v1.0.2.
+
+ -- randomhydrosol <randomhydrosol@glassrom.org>  Mon, 14 Dec 2026 01:51:49 +0530
+
 irralloc (1.0.1-1) unstable; urgency=medium
 
   * Bump version to v1.0.1.

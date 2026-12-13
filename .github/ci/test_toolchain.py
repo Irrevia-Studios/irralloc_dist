@@ -69,7 +69,7 @@ class Bootstrap(unittest.TestCase):
         output = io.StringIO()
         with contextlib.redirect_stderr(output), self.assertRaises(subprocess.CalledProcessError):
             TOOLCHAIN.run([sys.executable, '-c',
-                           'import sys; print("stdout diagnostic"); '
+                           'import sys; print("stdout diagnostic"); ' +
                            'print("stderr diagnostic", file=sys.stderr); sys.exit(7)'])
         self.assertIn('stdout diagnostic', output.getvalue())
         self.assertIn('stderr diagnostic', output.getvalue())

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from validation import require
 from elf_layout import read_layout, fixture_defines
-from toolchain import configure_tools, command_tools
+from toolchain import command_tools
 from hardening import TARGET, configure_rust, configuration_environment  # noqa: E402
 from process_policy import decoded_output, limit_core_dumps
 from validation import completed_configuration

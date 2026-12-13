@@ -14,7 +14,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from toolchain import configure_tools, command_tools
+from toolchain import command_tools
 from validation import require
 ENV = os.environ.copy()
 REPORTS = ['build-results.json', 'configuration.json', 'hardening.json',

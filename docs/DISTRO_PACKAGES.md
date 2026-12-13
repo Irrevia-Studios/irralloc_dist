@@ -10,13 +10,13 @@ The recipes make no system-wide preload change.
 
 Install the spec's build requirements and select the matching compiler
 components on PATH. From the complete checkout, archive the source under the
-prefix declared by the spec. For version 1.0.1:
+prefix declared by the spec for version 1.0.2.
 
 ```sh
 rpmroot="$PWD/builds/rpmbuild"
 mkdir -p "$rpmroot/SOURCES"
-git archive --format=tar.gz --prefix=irralloc-1.0.1/ HEAD \
-    > "$rpmroot/SOURCES/irralloc-1.0.1.tar.gz"
+git archive --format=tar.gz --prefix=irralloc-1.0.2/ HEAD \
+    > "$rpmroot/SOURCES/irralloc-1.0.2.tar.gz"
 rpmbuild -ba --define "_topdir $rpmroot" packaging/fedora/irralloc.spec
 ```
 

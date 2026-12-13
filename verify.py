@@ -3,7 +3,7 @@
 import argparse, ctypes, json, os, pathlib, signal, struct, subprocess, sys, time, shutil, shlex
 from elf_layout import allocated_sections, read_layout, fixture_defines
 from full_lto import convert_archive
-from toolchain import configure_tools, command_tools, libcxx_runtime
+from toolchain import command_tools, libcxx_runtime
 from process_policy import decoded_output, limit_core_dumps
 from validation import completed_configuration, require
 from hardening import TARGET, NORMALIZE, host_rust_flags, configure_rust, cxx_assertion_flags, configuration_environment

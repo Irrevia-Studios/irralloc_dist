@@ -37,6 +37,7 @@ static void check_bytes(const unsigned char *p, size_t n, unsigned char value) {
     assert(p[i] == value);
 }
 static void positive(void) {
+  /* Include zero-byte requests when checking alignment and free behavior. */
   for (size_t n = 0; n < 256; n++) {
     void *p = irralloc_malloc(n);
     assert(p);
@@ -53,6 +54,7 @@ static void positive(void) {
     irralloc_free(p);
     assert(errno == EDOM);
   }
+  /* Shrink and grow across size-class, page and large-allocation boundaries. */
   const size_t boundaries[] = {1023,           1024,
                                1025,           4095,
                                4096,           4097,
@@ -79,6 +81,7 @@ static void positive(void) {
     memset(p, 19, 37);
     irralloc_free_aligned_sized(p, a, 37);
   }
+  /* Invalid alignment must leave the output pointer and errno unchanged. */
   void *untouched = (void *)(uintptr_t)0x1234;
   errno = EDOM;
   assert(irralloc_posix_memalign(&untouched, 3, 8) == EINVAL);
@@ -103,12 +106,13 @@ static void positive(void) {
     size_t wanted = grow ? TEST_MAX_SMALL + 100000 : 4096;
     unsigned char *moved = irralloc_realloc(over, wanted);
     assert(moved);
-    check_bytes(moved, extent < wanted ? extent : wanted, 0xc7);
+    check_bytes(moved, extent, 0xc7);
     irralloc_free(moved);
   }
   assert(!irralloc_malloc(SIZE_MAX));
   assert(errno == ENOMEM);
   assert(!irralloc_calloc(SIZE_MAX, 2));
+  /* Failed growth must preserve the allocation and its initialized bytes. */
   unsigned char *old = irralloc_malloc(48);
   assert(old);
   memset(old, 0xac, 48);
@@ -136,6 +140,7 @@ static void positive(void) {
   assert(irralloc_malloc_object_size(&stack) == SIZE_MAX);
   irralloc_free(NULL);
   __typed_alloc_v1_free_checked((void *)(uintptr_t)1, NULL);
+  /* Typed identity must survive a moving resize and match at checked free. */
   struct typed_alloc_descriptor_v1 d = type(1), same = d,
                                    unknown = {.abi_version = 1,
                                               .canonical_type = "unknown"};

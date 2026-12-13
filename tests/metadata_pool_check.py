@@ -11,7 +11,7 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from toolchain import configure_tools, command_tools
+from toolchain import command_tools
 from hardening import TARGET, configure_rust, configuration_environment
 from validation import completed_configuration, require
 

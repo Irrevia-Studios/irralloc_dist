@@ -1,5 +1,8 @@
 /* Isolated compiler-counter workloads, also runnable without instrumentation.
  */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include "fixture_number.h"
 #include "irralloc.h"
 #include <assert.h>
@@ -26,7 +29,7 @@ int main(int argc, char **argv) {
   if (private_domain)
     assert(__typed_alloc_v1_isolate_type(&descriptor) == 0);
   Dl_info provider = {0};
-  /* POSIX dladdr accepts the address of an exported function. */
+  /* Identify the loaded shared object that supplies malloc. */
   assert(dladdr((const void *)malloc, &provider) != 0);
   assert(strstr(provider.dli_fname, "libirralloc.so") != NULL);
   void *held[256] = {0};

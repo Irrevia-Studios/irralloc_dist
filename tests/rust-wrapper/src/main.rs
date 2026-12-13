@@ -1,4 +1,5 @@
 //! Real std consumers and direct GlobalAlloc requests use the same startup DSO.
+use core::ptr::NonNull;
 use irralloc_allocator::Irralloc;
 use std::alloc::{GlobalAlloc as _, Layout};
 
@@ -96,37 +97,39 @@ fn main() {
                 .all(|&value| value == 7)
         );
     }
-    // SAFETY: Each successful allocation owns its exact requested extent. Every
-    // failed realloc retains that original extent; successful realloc transfers
-    // ownership and deallocation uses the updated Layout exactly once.
+    // SAFETY: NonNull checks each allocation before access. Writes stay within
+    // the requested layout, and reads cover only bytes initialized by zeroing
+    // or writing. Failed realloc preserves the original allocation. Successful
+    // realloc transfers ownership, and deallocation uses the current layout.
     unsafe {
         for alignment in [1, 2, 8, 16, 32, 64, 4096, 8192, 65536] {
             for size in [1, 37, 500, 4097, 300_001] {
                 let mut layout = Layout::from_size_align(size, alignment).expect("layout");
-                let mut pointer = ALLOCATOR.alloc_zeroed(layout);
-                assert!(!pointer.is_null());
-                assert_eq!(pointer.addr() % alignment, 0);
+                let mut pointer =
+                    NonNull::new(ALLOCATOR.alloc_zeroed(layout)).expect("zeroed allocation");
+                assert_eq!(pointer.addr().get() % alignment, 0);
                 assert!(
-                    std::slice::from_raw_parts(pointer, size)
+                    std::slice::from_raw_parts(pointer.as_ptr(), size)
                         .iter()
                         .all(|&value| value == 0)
                 );
-                assert!(irralloc_malloc_object_size(pointer) >= size);
+                assert!(irralloc_malloc_object_size(pointer.as_ptr()) >= size);
                 pointer.write_bytes(0x6c, size);
                 for next in [size + 300_001, 1] {
                     let copy = layout.size().min(next);
-                    let replacement = ALLOCATOR.realloc(pointer, layout, next);
-                    assert!(!replacement.is_null());
-                    assert_eq!(replacement.addr() % alignment, 0);
+                    let replacement =
+                        NonNull::new(ALLOCATOR.realloc(pointer.as_ptr(), layout, next))
+                            .expect("resized allocation");
+                    assert_eq!(replacement.addr().get() % alignment, 0);
                     assert!(
-                        std::slice::from_raw_parts(replacement, copy)
+                        std::slice::from_raw_parts(replacement.as_ptr(), copy)
                             .iter()
                             .all(|&value| value == 0x6c)
                     );
                     pointer = replacement;
                     layout = Layout::from_size_align(next, alignment).expect("new layout");
                 }
-                ALLOCATOR.dealloc(pointer, layout);
+                ALLOCATOR.dealloc(pointer.as_ptr(), layout);
             }
         }
         // Use the existing native mmap fault injector to reject a replacement
@@ -136,23 +139,22 @@ fn main() {
         let arm: unsafe extern "C" fn(i32) = std::mem::transmute(symbol);
         for alignment in [16, 8192] {
             let layout = Layout::from_size_align(500, alignment).expect("failure layout");
-            let pointer = ALLOCATOR.alloc(layout);
-            assert!(!pointer.is_null());
-            let usable = irralloc_malloc_object_size(pointer);
-            pointer.write_bytes(0x3a, 500);
+            let pointer = NonNull::new(ALLOCATOR.alloc(layout)).expect("allocation before resize");
+            let usable = irralloc_malloc_object_size(pointer.as_ptr());
+            pointer.write_bytes(0x3a, layout.size());
             arm(1);
             assert!(
                 ALLOCATOR
-                    .realloc(pointer, layout, 64 * 1024 * 1024)
+                    .realloc(pointer.as_ptr(), layout, 64 * 1024 * 1024)
                     .is_null()
             );
-            assert_eq!(irralloc_malloc_object_size(pointer), usable);
+            assert_eq!(irralloc_malloc_object_size(pointer.as_ptr()), usable);
             assert!(
-                std::slice::from_raw_parts(pointer, 500)
+                std::slice::from_raw_parts(pointer.as_ptr(), layout.size())
                     .iter()
                     .all(|&value| value == 0x3a)
             );
-            ALLOCATOR.dealloc(pointer, layout);
+            ALLOCATOR.dealloc(pointer.as_ptr(), layout);
         }
         let impossible =
             Layout::from_size_align(1usize << 62, 16).expect("valid but unavailable layout");

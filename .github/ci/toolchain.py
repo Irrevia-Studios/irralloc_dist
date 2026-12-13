@@ -89,6 +89,7 @@ def main():
     for name in ('miri', 'kani', 'loom'):
         modes.add_argument('--' + name, action='store_true')
     args = parser.parse_args()
+    native_tools = not any((args.miri, args.kani, args.loom))
     prefix = Path(os.environ['RUNNER_TEMP']) / 'irralloc-toolchain'
     if prefix.exists():
         raise SystemExit('Toolchain directory must be fresh')
@@ -133,7 +134,6 @@ def main():
     components = ['rustc', 'cargo', 'rust-std']
     if args.miri:
         components += ['rust-src', 'miri-preview']
-    native_tools = not (args.miri or args.kani or args.loom)
     if native_tools:
         components += ['rust-src', 'clippy-preview', 'rustfmt-preview']
     rust = prefix / 'rust'
