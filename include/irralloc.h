@@ -194,10 +194,11 @@ IRRALLOC_PUBLIC int irralloc_mallopt(int, int);
 IRRALLOC_PUBLIC void irralloc_malloc_stats(void);
 IRRALLOC_PUBLIC struct mallinfo irralloc_mallinfo(void);
 IRRALLOC_PUBLIC struct mallinfo2 irralloc_mallinfo2(void);
-/* FILE callbacks may allocate. They must return normally and preserve the
- * disabled cancellation state used during formatting. The caller's state is
- * restored after formatting, including when output fails. Buffered success
- * does not guarantee a later flush will succeed. */
+/* Each XML record is written under the stream lock. FILE callbacks may
+ * allocate. They must return normally and preserve the disabled cancellation
+ * state used during formatting. The caller's state is restored after the
+ * stream unlocks, including when output fails. Buffered success does not
+ * guarantee a later flush will succeed. */
 IRRALLOC_PUBLIC int irralloc_malloc_info(int, FILE *);
 /* Typed allocations record entry API version 1 even for NULL/unknown types.
  * Realloc preserves it. Other nonzero typed entry versions never match;

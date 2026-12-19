@@ -2,7 +2,10 @@
 #include "irralloc.h"
 #include <assert.h>
 #include <errno.h>
+#include <pthread.h>
+#include <sched.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -329,6 +332,42 @@ static void privileged(int opt_out, size_t slots) {
   if (!opt_out)
     assert(state.guard_attempts >= count && state.guard_fallbacks > 0);
 }
+static atomic_bool status_poll_started, stop_status_poll;
+
+static void *poll_status(void *unused) {
+  (void)unused;
+  do {
+    struct irralloc_privileged_status status;
+    assert(irralloc_get_privileged_status(&status) == 0);
+    assert(status.enabled && status.guard_opt_out);
+    atomic_store(&status_poll_started, 1);
+  } while (!atomic_load(&stop_status_poll));
+  return NULL;
+}
+
+static void privileged_status_across_fork(void) {
+  assert(irralloc_enable_privileged(1) == 0);
+  pthread_t poller;
+  assert(pthread_create(&poller, NULL, poll_status, NULL) == 0);
+  while (!atomic_load(&status_poll_started))
+    sched_yield();
+  for (unsigned i = 0; i < 8; ++i) {
+    pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+      struct irralloc_privileged_status status;
+      assert(irralloc_get_privileged_status(&status) == 0);
+      assert(status.enabled && status.guard_opt_out);
+      _exit(0);
+    }
+    int result;
+    assert(waitpid(child, &result, 0) == child);
+    assert(WIFEXITED(result) && WEXITSTATUS(result) == 0);
+  }
+  atomic_store(&stop_status_poll, 1);
+  assert(pthread_join(poller, NULL) == 0);
+}
+
 static void reused_zero(void) {
   uintptr_t history[256] = {0};
   int reused = 0;
@@ -470,6 +509,8 @@ int main(int argc, char **argv) {
     privileged(0, n);
   else if (strcmp(mode, "privileged-opt-out") == 0)
     privileged(1, n);
+  else if (strcmp(mode, "privileged-status-fork") == 0)
+    privileged_status_across_fork();
   else if (strncmp(mode, "permanent-", 10) == 0)
     permanent_allowance(mode);
   else if (strcmp(mode, "exhaustion") == 0) {

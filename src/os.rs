@@ -100,6 +100,21 @@ pub fn failure_reason() -> u32 {
     unsafe { irralloc_failure_reason_get() }
 }
 
+/// Keep the last allocation result across a nonallocating API call.
+pub struct PreserveAllocationFailure(u32);
+
+impl PreserveAllocationFailure {
+    pub fn new() -> Self {
+        Self(failure_reason())
+    }
+}
+
+impl Drop for PreserveAllocationFailure {
+    fn drop(&mut self) {
+        allocation_failure(self.0);
+    }
+}
+
 pub fn errno() -> c_int {
     // SAFETY: libc supplies this thread's live errno cell. The scalar read
     // retains no pointer or reference to it.
@@ -608,26 +623,29 @@ pub fn allocate_key() -> c_int {
     key
 }
 
+/// Commit previously inaccessible metadata pages, restoring their protection
+/// on a recoverable failure before the caller can retry.
 pub fn metadata_rw(address: usize, length: usize) -> bool {
     check_mapping(address, length);
     let key = crate::state::metadata_key();
-    if !config::ENFORCE_METADATA && (!config::SEAL_METADATA || key < 0) {
-        // A build without an available optional key uses ordinary mprotect.
-        // Enforced MPK must take the key-dependent path.
-        return protect(address, length, RW);
+    if config::ENFORCE_METADATA || (config::SEAL_METADATA && key >= 0) {
+        // SAFETY: The caller owns these reserved, previously inaccessible
+        // pages and publishes nothing until the keyed commit succeeds.
+        if unsafe { pkey_mprotect(ptr(address).cast(), length, RW, key) } == 0 {
+            return true;
+        }
+        if config::ENFORCE_METADATA && errno() != ENOMEM {
+            fatal("non-ENOMEM metadata protection failure");
+        }
     }
-    // SAFETY: The internal caller owns the checked metadata pages and
-    // publishes no inaccessible Rust references. Handle failure according
-    // to the enforcement setting.
-    if unsafe { pkey_mprotect(ptr(address).cast(), length, RW, key) } == 0 {
+    if !config::ENFORCE_METADATA && protect(address, length, RW) {
         return true;
     }
-    if !config::ENFORCE_METADATA {
-        return protect(address, length, RW);
-    }
-    if errno() != ENOMEM {
-        fatal("non-ENOMEM metadata protection failure");
-    }
+    // Either protection call may have enabled part of this range. Restore the
+    // inaccessible reservation before reporting failure; no published metadata
+    // lies in it. This revokes access even when an MPK key was required.
+    protect_required(address, length, PROT_NONE);
+    set_errno(ENOMEM);
     false
 }
 

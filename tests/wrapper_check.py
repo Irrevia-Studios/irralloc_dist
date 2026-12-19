@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Compile and execute downstream Rust consumers of the existing allocator DSO."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,7 +10,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from validation import require
+from validation import completed_build, require
 from hardening import TARGET, configuration_environment, host_rust_flags
 from toolchain import command_tools
 
@@ -21,8 +20,7 @@ def main():
     parser.add_argument('--build-dir', required=True)
     args = parser.parse_args()
     out = Path(args.build_dir).resolve()
-    require((out / 'build-complete.json').is_file(), "Validation failed: (out / 'build-complete.json').is_file()")
-    configuration = json.loads((out / 'configuration.json').read_text())
+    configuration, _, marker = completed_build(out)
     env = configuration_environment(os.environ, configuration)
     env.update(CARGO_NET_OFFLINE='true', RUSTC_BOOTSTRAP='1', IRRALLOC_LIB_DIR=str(out))
     flags = [*host_rust_flags(env), '-C', 'link-arg=-Wl,-rpath,' + str(out)]
@@ -41,7 +39,7 @@ def main():
                            passed=result.returncode == 0, stdout=result.stdout, stderr=result.stderr,
                            environment=extra or {}))
         (out / 'wrapper-results.json').write_text(json.dumps(dict(configuration=configuration,
-            binary_sha256=hashlib.sha256((out / 'libirralloc.so').read_bytes()).hexdigest(),
+            binary_sha256=marker['binary_sha256'],
             checks=checks), indent=2) + '\n')
         if result.returncode:
             raise SystemExit(label + ': ' + result.stdout + result.stderr)

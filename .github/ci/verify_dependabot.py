@@ -19,12 +19,26 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def api(path):
-    result = subprocess.run(['gh', 'api', '--paginate', '--slurp',
-                             '-H', 'Cache-Control: no-cache', path],
-                            check=True, capture_output=True, text=True)
-    pages = json.loads(result.stdout)
-    return pages[0] if isinstance(pages[0], dict) else [item for page in pages for item in page]
+def api(path, *, paginate=False):
+    command = ['gh', 'api', '-H', 'Cache-Control: no-cache']
+    if paginate:
+        command.append('--paginate')
+    result = subprocess.run([*command, path], check=True, capture_output=True, text=True)
+    if not paginate:
+        pull = json.loads(result.stdout)
+        require(isinstance(pull, dict), 'Expected a GitHub pull request object')
+        return pull
+
+    # gh emits a separate JSON array per page without requiring --slurp.
+    decoder = json.JSONDecoder()
+    commits = []
+    remaining = result.stdout.lstrip()
+    while remaining:
+        page, end = decoder.raw_decode(remaining)
+        require(isinstance(page, list), 'Expected a GitHub commit list page')
+        commits.extend(page)
+        remaining = remaining[end:].lstrip()
+    return commits
 
 
 def bot(account):
@@ -84,7 +98,7 @@ def main():
     endpoint = f'repos/{REPOSITORY}/pulls/{args.number}'
     pull = api(endpoint)
     head = validate_pull(pull)
-    commits = api(endpoint + '/commits?per_page=100')
+    commits = api(endpoint + '/commits?per_page=100', paginate=True)
     require(commits and len(commits) == pull['commits'] and commits[-1]['sha'] == head,
             'Commit list must be complete and match the reviewed head')
     verified = []

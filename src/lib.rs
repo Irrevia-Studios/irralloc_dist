@@ -100,11 +100,14 @@ fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
 pub extern "C" fn rust_eh_personality() -> ! {
     os::fatal("unwinding into Rust allocator")
 }
-fn failed() -> *mut c_void {
+fn record_allocation_failure() {
     os::set_errno(os::ENOMEM);
     if os::failure_reason() == 0 {
         os::allocation_failure(1);
     }
+}
+fn failed() -> *mut c_void {
+    record_allocation_failure();
     core::ptr::null_mut()
 }
 /// Route one allocation request to sampled, slab, isolated, or large storage.
@@ -798,9 +801,9 @@ unsafe fn realloc_inner(
     // access is open; owner/type/canary checks precede fast returns, moving admission
     // pins the old object, and each state change holds its allocation mutex.
     let expected = unsafe { operation_type(d, version, free_policy::REALLOC) };
-    let requested = g::adjusted(n);
+    let adjusted_request = g::adjusted(n);
     let address = old.expose_provenance();
-    let (usable, handle, _resize) = loop {
+    let (old_requested, handle, _resize) = loop {
         if let Some(owner) = object_class(s, address) {
             let mut class = owner.lock();
             // SAFETY: The caller exclusively owns old and supplies readable descriptor storage.
@@ -815,7 +818,7 @@ unsafe fn realloc_inner(
                 // return or resize mutation.
                 unsafe { types::check_realloc(expected, object.type_handle) };
             }
-            let Some(adjusted) = requested else {
+            let Some(adjusted) = adjusted_request else {
                 return failed();
             };
             if g::small_class(adjusted) == Some(object.class) {
@@ -850,7 +853,7 @@ unsafe fn realloc_inner(
                 // return or resize mutation.
                 unsafe { types::check_realloc(expected, object.type_handle) };
             }
-            let Some(adjusted) = requested else {
+            let Some(adjusted) = adjusted_request else {
                 return failed();
             };
             if g::small_class(adjusted) == Some(object.class) {
@@ -885,7 +888,7 @@ unsafe fn realloc_inner(
             // mutation.
             unsafe { types::check_realloc(expected, region.type_handle) };
         }
-        let Some(adjusted) = requested else {
+        let Some(adjusted) = adjusted_request else {
             return failed();
         };
         if adjusted > g::MAX_SMALL {
@@ -913,14 +916,14 @@ unsafe fn realloc_inner(
         // admission pins the old object, and each state change holds its allocation
         // mutex.
         unsafe { large.begin_resize(address) };
-        break (region.size, region.type_handle, resize);
+        break (region.requested, region.type_handle, resize);
     };
     // Keep both reservations owned until copying completes. A fixed mremap
     // can destroy its destination before returning ENOMEM, so its failure
     // cannot safely be followed by ordinary replacement cleanup.
     let Some(new) = moving_resize::replace(
         n,
-        usable,
+        old_requested,
         // SAFETY: Metadata access is open and the validated type handle is permanent.
         // Moving admission keeps the old allocation pinned throughout replacement.
         || unsafe { allocate(s, n, 16, handle) },
@@ -1208,15 +1211,11 @@ pub extern "C" fn irralloc_mallinfo2() -> Mallinfo2 {
     Mallinfo2 { fields }
 }
 /// # Safety
-/// `file` must be a valid writable FILE*. The private native caller must disable
-/// thread cancellation until this function returns; FILE callbacks must return
-/// normally without unwinding or changing that cancellation state.
+/// `file` must be a valid writable FILE*. The private native caller must hold
+/// its stream lock and disable thread cancellation until this function returns.
+/// FILE callbacks must return normally without changing the cancellation state.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn irralloc_malloc_info_impl(options: c_int, file: *mut c_void) -> c_int {
-    if options != 0 || file.is_null() {
-        os::set_errno(os::EINVAL);
-        return -1;
-    }
+pub unsafe extern "C" fn irralloc_malloc_info_impl(file: *mut c_void) -> c_int {
     // SAFETY: The ABI caller supplies a valid writable FILE; stats snapshots and releases
     // allocator locks before passing its pointer to fwrite.
     unsafe { crate::stats::write(file) }
@@ -1521,6 +1520,7 @@ pub unsafe extern "C" fn __typed_alloc_v1_register_access_assurances(
         os::set_errno(os::EINVAL);
         return -1;
     }
+    let _failure = os::PreserveAllocationFailure::new();
     let saved = os::errno();
     let s = state::get();
     let _access = os::Access::open();
@@ -1604,6 +1604,7 @@ unsafe fn access_assurances_impl(d: *const Descriptor, typed: bool, p: *const c_
 /// d and its text must be readable for this call. Must precede allocation of this type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn __typed_alloc_v1_isolate_type(d: *const Descriptor) -> c_int {
+    let _failure = os::PreserveAllocationFailure::new();
     let saved = os::errno();
     let s = state::get();
     let _access = os::Access::open();
@@ -1656,6 +1657,7 @@ pub unsafe extern "C" fn __typed_alloc_v1_allow_alias(
         os::set_errno(os::EINVAL);
         return -1;
     }
+    let _failure = os::PreserveAllocationFailure::new();
     let saved = os::errno();
     let s = state::get();
     let _access = os::Access::open();
@@ -1727,6 +1729,7 @@ pub extern "C" fn irralloc_set_zero_on_retire(enabled: c_int) -> c_int {
 /// For managed storage the caller retains an owner or reference during registration.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn irralloc_refcount_unsafe_allow(p: *mut c_void) -> interop::Token {
+    let _failure = os::PreserveAllocationFailure::new();
     let saved = os::errno();
     let Some(s) = state::existing() else {
         return interop::Token::NONE;
@@ -1894,11 +1897,13 @@ pub unsafe extern "C" fn irralloc_rust_v1_process_descriptor(out: *mut Descripto
         return -1;
     }
     let saved = os::errno();
+    let previous_failure = os::failure_reason();
     os::allocation_failure(0);
     let Some(descriptor) = rust_allocator::descriptor() else {
-        os::set_errno(os::ENOMEM);
+        record_allocation_failure();
         return -1;
     };
+    os::allocation_failure(previous_failure);
     os::check_range(out.expose_provenance(), core::mem::size_of::<Descriptor>());
     if !out.is_aligned() {
         os::fatal("misaligned Rust process descriptor output");

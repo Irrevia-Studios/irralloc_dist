@@ -8,7 +8,7 @@ separate execution check.
 | Boundary | Required condition |
 | --- | --- |
 | Syscalls and futex | Use native-word variadic scalar operands and the x86-64 selectors. Futex addresses refer to live aligned four-byte atomics. Waiters recheck the gate after waking. |
-| Mappings and protection | Reservations begin at `PROT_NONE`. An unsuccessful protection call can change part of the range. Required protection must be restored or unreturned storage discarded. |
+| Mappings and protection | Reservations begin at `PROT_NONE`. An unsuccessful protection call can change part of the range. Required protection must be restored or unreturned storage discarded. Failed metadata commits restore `PROT_NONE` before a retry. |
 | Policy memfd | `MFD_NOEXEC_SEAL` clears execution bits and `F_SEAL_EXEC` retains that state. `F_SEAL_FUTURE_WRITE` preserves the original writer while preventing new writable shared mappings and write promotion of new read-only views. `MADV_DONTFORK` excludes the original writer from children. |
 | Authority and purge | `MADV_WIPEONFORK` uses private anonymous memory. `MADV_DONTNEED_LOCKED` permits discard of locked anonymous pages whose contents the allocator owns. Ordinary `MADV_DONTNEED` is a specified compatibility retry. |
 | Permanent guards | `MADV_GUARD_INSTALL` can add bounded page-table markers to eligible ranges. Inaccessible `PROT_NONE` ranges define the baseline, with no promised VMA reduction. |

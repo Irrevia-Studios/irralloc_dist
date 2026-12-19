@@ -25,6 +25,27 @@ int main(int argc, char **argv) {
   void *symbol = dlsym(RTLD_DEFAULT, "fixture_arm");
   assert(symbol);
   memcpy(&arm, &symbol, sizeof(arm));
+  if (strcmp(argv[1], "metadata-commit") == 0) {
+    static char text[4 * 4096 + 1];
+    memset(text, 'm', sizeof(text) - 1);
+    const struct typed_alloc_descriptor_v1 type = {.abi_version = 1,
+                                                   .flags = TYPED_ALLOC_KNOWN,
+                                                   .identity = {0x18, 0x6b},
+                                                   .canonical_type = text};
+    int (*restored)(void);
+    symbol = dlsym(RTLD_DEFAULT, "fixture_metadata_rolled_back");
+    assert(symbol);
+    memcpy(&restored, &symbol, sizeof(restored));
+    arm(17); /* Fail the next multi-page metadata commit. */
+    assert(__typed_alloc_v1_malloc(&type, 32) == NULL && errno == ENOMEM);
+    assert(restored());
+    errno = EDOM;
+    void *p = __typed_alloc_v1_malloc(&type, 32);
+    assert(p && errno == EDOM);
+    assert(__typed_alloc_v1_canonical_type(p, NULL, 0) == sizeof(text));
+    __typed_alloc_v1_free(&type, p);
+    return 0;
+  }
   if (strncmp(argv[1], "growth-partial", 14) == 0) {
     unsigned char *p = irralloc_malloc(40UL * 1024 * 1024);
     assert(p);

@@ -47,6 +47,21 @@ int main(int argc, char **argv) {
     __typed_alloc_v1_free(&extra, p);
   }
   assert(count > 2 && count < 128);
+  assert(irralloc_last_allocation_failure() == IRRALLOC_FAILURE_METADATA);
+  // The preceding allocation result survives alias registration even when
+  // the separate metadata operation runs out of room.
+  assert(irralloc_malloc(SIZE_MAX) == NULL && errno == ENOMEM);
+  assert(irralloc_last_allocation_failure() == IRRALLOC_FAILURE_RESOURCE);
+  for (count = 2; count < 128; ++count) {
+    struct typed_alloc_descriptor_v1 extra = d;
+    extra.identity[0] = (unsigned char)count;
+    if (__typed_alloc_v1_allow_alias(&d, &extra, 0) == -1) {
+      assert(errno == ENOMEM);
+      break;
+    }
+  }
+  assert(count < 128);
+  assert(irralloc_last_allocation_failure() == IRRALLOC_FAILURE_RESOURCE);
   errno = EDOM;
   void *p = __typed_alloc_v1_malloc(&d, 4);
   assert(p && errno == EDOM);

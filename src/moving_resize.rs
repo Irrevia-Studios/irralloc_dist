@@ -3,8 +3,8 @@
 
 #[inline]
 pub fn replace(
-    requested: usize,
-    usable: usize,
+    new_requested: usize,
+    old_requested: usize,
     allocate: impl FnOnce() -> Option<usize>,
     copy: impl FnOnce(usize, usize),
     finish: impl FnOnce(bool),
@@ -13,7 +13,7 @@ pub fn replace(
         finish(false);
         return None;
     };
-    let bytes = requested.min(usable);
+    let bytes = new_requested.min(old_requested);
     if bytes != 0 {
         copy(new, bytes);
     }

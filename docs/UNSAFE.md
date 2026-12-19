@@ -16,7 +16,7 @@ unsafe operations in unsafe functions.
 | `src/isolation.rs` and `src/sampling.rs` | The domain mutex protects permanent bounds and lazy publication. Created classes get their own locks. The sampling mutex protects membership, live state and bounded FIFO/page indices. Final release precedes purge or protection. |
 | `src/os.rs` and `src/futex.rs` | Use Linux LP64 call layouts, native-width syscall operands and checked mapping geometry. A futex borrows a live aligned `AtomicU32` and preserves errno. |
 | `src/lock.rs`, `src/bootstrap.rs`, `src/state.rs` and `src/free_policy.rs` | Publication and raw initialization require initialization or fork ownership. Guards are thread-bound and synchronize through Acquire/Release. Mapped zeroed state must be valid. Policy writers are excluded from fork. |
-| `src/stats.rs` and `native/abi.c` | Use valid writable FILE storage. Bounded snapshots release allocator access before callbacks. The native adapter keeps cancellation disabled across Rust and restores it afterward. Callbacks return normally. |
+| `src/stats.rs` and `native/abi.c` | Use valid writable FILE storage. Bounded snapshots release allocator access before callbacks. The native adapter holds the stream lock across the record and restores cancellation only after unlocking. Callbacks return normally. |
 | `native/new.cpp` | Preserve the header/FFI layout, startup TLS and C++ exception boundary. Limit the callback instrumentation exemption to the documented `new_handler` call. |
 | `rust/irralloc-allocator/src/lib.rs` | GlobalAlloc supplies nonzero valid layouts and live exclusive bases. Aligned replacement is allocated before a checked minimum-extent copy, and the source is freed after success. |
 

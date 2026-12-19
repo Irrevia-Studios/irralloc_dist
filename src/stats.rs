@@ -51,10 +51,11 @@ fn snapshot(arena: usize) -> [[u64; 4]; g::CLASSES] {
     bins
 }
 /// # Safety
-/// `file` must be a live writable FILE for this call. The caller must serialize
-/// closing or replacing it; output callbacks may allocate after snapshots unlock.
-/// Cancellation must remain disabled until all formatting frames return, and
-/// callbacks must not unwind, exit the thread or jump across these Rust frames.
+/// `file` must be a live writable FILE for this call. The caller must hold the
+/// stream lock and serialize closing or replacing it. Output callbacks may
+/// allocate after snapshots unlock. Cancellation must remain disabled until all
+/// formatting frames return, and callbacks must not unwind, exit or jump across
+/// these Rust frames.
 pub unsafe fn write(file: *mut c_void) -> i32 {
     let mut large = 0;
     let mut isolated = [0u64; 4];

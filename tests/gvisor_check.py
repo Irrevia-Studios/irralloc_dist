@@ -12,7 +12,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from process_policy import limit_core_dumps
-from validation import require
+from validation import completed_build
 from toolchain import command_tools, configure_tools
 
 
@@ -21,8 +21,7 @@ def main():
     parser.add_argument('--build-dir', required=True)
     args = parser.parse_args()
     out = Path(args.build_dir).resolve()
-    require((out / 'build-complete.json').is_file(), "Validation failed: (out / 'build-complete.json').is_file()")
-    config = json.loads((out / 'configuration.json').read_text())
+    config, _, marker = completed_build(out)
     library = out / 'libirralloc.so'
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(('CONFIG_', 'IRRALLOC_TEST_')) and k != 'LD_PRELOAD'}
@@ -34,7 +33,7 @@ def main():
     source_paths = ['build.rs', 'src/os.rs', 'src/free_policy.rs', 'src/runtime.rs',
                     'tests/gvisor.c', 'tests/gvisor_shim.c', 'tests/gvisor_check.py']
     record = dict(format=1, configuration=config, complete=False,
-                  library_sha256=hashlib.sha256(library.read_bytes()).hexdigest(),
+                  library_sha256=marker['binary_sha256'], binary_sha256=marker['binary_sha256'],
                   sources={p: hashlib.sha256((ROOT / p).read_bytes()).hexdigest() for p in source_paths},
                   checks=checks, scope='Linux x86-64 syscall shim; not a runsc execution')
     report = out / 'gvisor-results.json'

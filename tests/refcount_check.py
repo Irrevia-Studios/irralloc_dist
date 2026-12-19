@@ -11,7 +11,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from process_policy import limit_core_dumps
-from validation import require
+from validation import completed_build
 from toolchain import command_tools
 from hardening import host_rust_flags, cxx_assertion_flags, configuration_environment
 
@@ -20,8 +20,7 @@ parser.add_argument('--build-dir', required=True)
 args = parser.parse_args()
 OUT = Path(args.build_dir).resolve()
 
-require((OUT / 'build-complete.json').is_file(), "Validation failed: (OUT / 'build-complete.json').is_file()")
-config = json.loads((OUT / 'configuration.json').read_text())
+config, _, marker = completed_build(OUT)
 env = os.environ.copy()
 env = configuration_environment(env, config)
 HOST_RUST_FLAGS = host_rust_flags(env)
@@ -43,7 +42,8 @@ def run(command, label, expected=0, extra=None, diagnostic=None):
                        diagnostic=diagnostic, environment=extra or {},
                        passed=passed, returncode=result.returncode,
                        stdout=result.stdout, stderr=result.stderr))
-    (OUT / 'reference-results.json').write_text(json.dumps(dict(configuration=config, checks=checks), indent=2) + '\n')
+    (OUT / 'reference-results.json').write_text(json.dumps(dict(configuration=config,
+        binary_sha256=marker['binary_sha256'], checks=checks), indent=2) + '\n')
     print(('PASS ' if passed else 'FAIL ') + label, flush=True)
     if not passed:
         raise SystemExit(result.stdout + result.stderr + '\nUnexpected return code: ' + str(result.returncode))

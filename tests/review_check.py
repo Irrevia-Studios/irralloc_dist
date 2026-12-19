@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Focused offline checks for fork, shared policy, mapping and size queries."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,18 +12,17 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from validation import require
+from validation import completed_build, require
 from elf_layout import read_layout, fixture_defines
 from toolchain import command_tools
 from hardening import TARGET, configure_rust, configuration_environment  # noqa: E402
 from process_policy import decoded_output, limit_core_dumps
-from validation import completed_configuration
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--build-dir', required=True)
 args = parser.parse_args()
 OUT = Path(args.build_dir).resolve()
-configuration = completed_configuration(OUT)
+configuration, _, marker = completed_build(OUT)
 LIB = OUT / 'libirralloc.so'
 FIX = OUT / 'review-fixtures'
 FIX.mkdir(exist_ok=True)
@@ -41,12 +39,11 @@ env['RUSTFLAGS'] = shlex.join(flags)
 env['CARGO_ENCODED_RUSTFLAGS'] = '\x1f'.join(flags)
 limit_core_dumps()
 checks = []
-binary_hash = hashlib.sha256(LIB.read_bytes()).hexdigest()
 
 
 def save(destination, complete):
     temporary = destination.with_suffix('.json.tmp')
-    temporary.write_text(json.dumps(dict(configuration=configuration, binary_sha256=binary_hash,
+    temporary.write_text(json.dumps(dict(configuration=configuration, binary_sha256=marker['binary_sha256'],
                                         complete=complete, checks=checks), indent=2) + '\n')
     temporary.replace(destination)
 

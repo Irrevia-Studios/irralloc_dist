@@ -115,6 +115,7 @@ an inaccessible reservation. Address capacity is finite.
 Allocation failure still uses `ENOMEM`. `irralloc_last_allocation_failure()`
 reports the thread's last allocation attempt as NONE (0), RESOURCE (1),
 CAPACITY (2) or METADATA (3). APIs outside allocation have their own errors.
+CAPACITY includes exhaustion of the configured private-region budget.
 Required protection, ownership and corruption failures retain fatal behavior.
 
 The status query writes seven `uint64_t` fields to an aligned writable
@@ -131,8 +132,10 @@ The status query writes seven `uint64_t` fields to an aligned writable
 Advice requires at least five minutes of mode age, at least 75% of claimed
 bytes retired, and pressure from a class at 75% of capacity or at least 16 TiB
 of retired reservations. The material-waste minimum is the smaller of 1 GiB
-and one eighth of the smallest pressured class. Class high-water includes
-guard slabs. Once all conditions hold, the observation window starts. A poll
-below the threshold resets the window before the one-minute latch. These
+and one eighth of the smallest pressured class's slab capacity. Class capacity
+counts whole slabs. Guard slabs count toward the high-water mark. Once all
+conditions hold, the observation window starts. A poll below the threshold
+resets the window before the one-minute latch. Concurrent polls serialize
+the snapshot and update of the observation window. These
 counters describe virtual capacity, not resident memory. The daemon decides
 whether and when to replace the process. [Status implementation](../src/runtime.rs)

@@ -116,6 +116,7 @@ impl Domains {
         let total = user_bytes.checked_add(meta_bytes)?;
         if !self.budget(total) {
             os::set_errno(os::ENOMEM);
+            os::allocation_failure(2);
             return None;
         }
         let entry = os::guarded(metadata, os::PAGE, false, &mut self.rng)?;

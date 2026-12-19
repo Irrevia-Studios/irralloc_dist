@@ -14,7 +14,8 @@ DISTROS = {'arch', 'fedora', 'debian', 'ubuntu'}
 
 
 def api(path):
-    return json.loads(subprocess.check_output(['gh', 'api', path], text=True))
+    return json.loads(subprocess.check_output(
+        ['gh', 'api', '-H', 'Cache-Control: no-cache', path], text=True))
 
 
 def verify_assets(directory, commit):
@@ -23,9 +24,10 @@ def verify_assets(directory, commit):
     manifests = sorted(directory.glob('provenance-*.json'))
     if len(manifests) != 4:
         raise SystemExit('Four package provenance records are required')
-    seen, allowed = set(), set()
+    seen, digests = set(), {}
     for manifest in manifests:
-        record = json.loads(manifest.read_text())
+        manifest_bytes = manifest.read_bytes()
+        record = json.loads(manifest_bytes)
         distro = record['distro']
         if (distro not in DISTROS or distro in seen or record['commit'] != commit or
                 record['repository'] != REPOSITORY or record['installed_smoke_passed'] is not True):
@@ -42,18 +44,33 @@ def verify_assets(directory, commit):
         if checksum != record['sha256']:
             raise SystemExit('Package checksum mismatch')
         sums = directory / ('SHA256SUMS-' + distro)
-        if sums.read_text() != checksum + '  ' + name + '\n':
+        sum_bytes = (checksum + '  ' + name + '\n').encode()
+        if sums.read_bytes() != sum_bytes:
             raise SystemExit('Checksum manifest mismatch')
         seen.add(distro)
-        allowed.update([manifest.name, sums.name, name])
-    if seen != DISTROS or {p.name for p in directory.iterdir()} != allowed:
+        digests[manifest.name] = 'sha256:' + hashlib.sha256(manifest_bytes).hexdigest()
+        digests[sums.name] = 'sha256:' + hashlib.sha256(sum_bytes).hexdigest()
+        digests[name] = 'sha256:' + checksum
+    if seen != DISTROS or {p.name for p in directory.iterdir()} != digests.keys():
         raise SystemExit('Unexpected or missing release assets')
-    return sorted(directory / name for name in allowed)
+    return digests
 
 
 def check_source_current(commit):
     if api(f'repos/{REPOSITORY}/git/ref/heads/master')['object']['sha'] != commit:
         raise SystemExit('A newer master commit superseded this release')
+
+
+def publish_draft(release_id, commit, expected):
+    endpoint = f'repos/{REPOSITORY}/releases/{release_id}'
+    uploaded = api(endpoint + '/assets?per_page=100')
+    if len(uploaded) != len(expected) or {a['name'] for a in uploaded} != expected.keys():
+        raise SystemExit('Incomplete upload; release remains a draft')
+    for asset in uploaded:
+        if asset.get('state') != 'uploaded' or asset.get('digest') != expected[asset['name']]:
+            raise SystemExit('Uploaded asset state or digest differs; release remains a draft')
+    check_source_current(commit)
+    subprocess.run(['gh', 'api', '--method', 'PATCH', endpoint, '-F', 'draft=false'], check=True)
 
 
 def main():
@@ -62,7 +79,9 @@ def main():
             os.environ.get('GITHUB_REF') != 'refs/heads/master'):
         raise SystemExit('Release publishing requires the distribution repository master push')
     commit = os.environ['GITHUB_SHA']
-    assets = verify_assets(Path('release-assets').resolve(), commit)
+    directory = Path('release-assets').resolve()
+    digests = verify_assets(directory, commit)
+    assets = [str(directory / name) for name in sorted(digests)]
     check_source_current(commit)
     version = tomllib.loads(Path('Cargo.toml').read_text())['package']['version']
     tag = 'v' + version
@@ -85,18 +104,8 @@ def main():
         payload.write_text(json.dumps(body))
         release = json.loads(subprocess.check_output([
             'gh', 'api', '--method', 'POST', f'repos/{REPOSITORY}/releases', '--input', str(payload)], text=True))
-        subprocess.run(['gh', 'release', 'upload', tag, '--repo', REPOSITORY, *map(str, assets)], check=True)
-        uploaded = api(f"repos/{REPOSITORY}/releases/{release['id']}/assets?per_page=100")
-        if {a['name'] for a in uploaded} != {p.name for p in assets}:
-            raise SystemExit('Incomplete upload; release remains a draft')
-        for asset in uploaded:
-            if asset.get('digest'):
-                with (Path('release-assets') / asset['name']).open('rb') as stream:
-                    actual = 'sha256:' + hashlib.file_digest(stream, 'sha256').hexdigest()
-                if asset['digest'] != actual:
-                    raise SystemExit('Uploaded asset digest differs; release remains a draft')
-        subprocess.run(['gh', 'api', '--method', 'PATCH',
-                        f"repos/{REPOSITORY}/releases/{release['id']}", '-F', 'draft=false'], check=True)
+        subprocess.run(['gh', 'release', 'upload', tag, '--repo', REPOSITORY, *assets], check=True)
+        publish_draft(release['id'], commit, digests)
 
 
 if __name__ == '__main__':

@@ -16,6 +16,7 @@ TOOLS = {'CC': 'clang', 'CXX': 'clang++', 'LD': 'ld.lld', 'AR': 'llvm-ar',
          'EXTERNAL_GCC': 'gcc', 'OPT': 'opt', 'LLVM_LINK': 'llvm-link',
          'LLVM_DIS': 'llvm-dis', 'LLVM_AS': 'llvm-as', 'LLVM_MODEXTRACT': 'llvm-modextract',
          'LLVM_BCANALYZER': 'llvm-bcanalyzer', 'LLVM_CAT': 'llvm-cat'}
+NATIVE_LLVM_VERSION = '23.1.8'
 
 # An inherited environment value is not evidence that this process validated
 # the selected tools. Cache only selections checked in this Python process.
@@ -86,19 +87,20 @@ def configure_tools(env, record=None):
             # Keep Rust's multicall shim spelling; resolving it to rustup changes
             # its operation. Record the real toolchain binary separately below.
             env[variable] = os.path.abspath(path)
+        llvm_version = re.escape(NATIVE_LLVM_VERSION)
         for variable in ('CC', 'CXX'):
             version = output([env[variable], '--version'], env)
-            if not re.search(r'\bclang version 23\.1\.7(?:\s|$)', version):
-                raise SystemExit(variable + ' requires Clang 23.1.7: ' + version)
+            if not re.search(rf'\bclang version {llvm_version}(?:\s|$)', version):
+                raise SystemExit(f'{variable} requires Clang {NATIVE_LLVM_VERSION}: {version}')
             triple = output([env[variable], '-dumpmachine'], env)
             if not triple.startswith('x86_64-') or 'linux' not in triple:
                 raise SystemExit('Native compiler must target x86-64 Linux')
         for variable in ('LD', 'AR', 'NM', 'READELF', 'OBJDUMP', 'STRIP', 'CLANG_FORMAT',
                          'OPT', 'LLVM_LINK', 'LLVM_DIS', 'LLVM_AS', 'LLVM_MODEXTRACT',
                          'LLVM_BCANALYZER', 'LLVM_CAT'):
-            if not re.search(r'(?<![\w.])23\.1\.7(?![\w.])',
+            if not re.search(rf'(?<![\w.]){llvm_version}(?![\w.])',
                              output([env[variable], '--version'], env)):
-                raise SystemExit(variable + ' requires LLVM 23.1.7')
+                raise SystemExit(f'{variable} requires LLVM {NATIVE_LLVM_VERSION}')
         rust_version = output([env['RUSTC'], '--version'], env)
         if not re.match(r'^rustc 1\.100\.1(?:\s|$)', rust_version):
             raise SystemExit('Rust 1.100.1 is required')
@@ -164,7 +166,8 @@ def configure_tools(env, record=None):
                 plugin_sha256=hashlib.sha256(Path(plugin).read_bytes()).hexdigest() if plugin else None)
         Path(record).write_text(json.dumps(dict(tools=tools, polly=polly,
             rust_tool_provenance=json.loads(env['IRRALLOC_RUST_TOOL_PROVENANCE']),
-            rust_embedded_llvm=tools['RUSTC']['version'].split('LLVM version: ')[-1], native_llvm='23.1.7',
+            rust_embedded_llvm=tools['RUSTC']['version'].split('LLVM version: ')[-1],
+            native_llvm=NATIVE_LLVM_VERSION,
             cxx_standard_library=env.get('IRRALLOC_CXX_STDLIB', 'libstdc++'),
             native_target=env['IRRALLOC_NATIVE_TARGET'],
             external_consumer_exception='verify.py uses GCC and its default linker '

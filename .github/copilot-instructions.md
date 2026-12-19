@@ -6,6 +6,10 @@ or CI test choice before running allocator suites. Prose-only changes
 need link, command and factual checks. Retain verification and defect
 evidence on `internal/restricted-history`.
 
+Follow the [documentation rules](../AGENTS.md#document-and-publish) for all
+irralloc-owned documentation. The sales-agent guidance is confidential and
+proprietary. Keep its contents out of this project and its Git history.
+
 Trace allocation, resize, failure, retirement, reclamation and fork under
 the applicable ownership and locking rules. Keep the ABI declarations,
 Rust FFI and exports aligned. Preserve permanent slab/sample type placement,

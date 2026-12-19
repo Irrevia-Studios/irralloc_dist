@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 from pathlib import Path
+from subprocess import CompletedProcess
 import sys
 import unittest
 from unittest.mock import patch
@@ -31,6 +32,20 @@ def commit():
 
 
 class DependabotGuard(unittest.TestCase):
+    def test_api_reads_concatenated_commit_pages(self):
+        output = CompletedProcess([], 0, ' [\n{"sha":"first"}]\n[{"sha":"second"}]  ')
+        with patch.object(GUARD.subprocess, 'run', return_value=output) as run:
+            self.assertEqual(GUARD.api('pulls/1/commits', paginate=True),
+                             [{'sha': 'first'}, {'sha': 'second'}])
+        run.assert_called_once_with(['gh', 'api', '-H', 'Cache-Control: no-cache',
+                                     '--paginate', 'pulls/1/commits'],
+                                    check=True, capture_output=True, text=True)
+
+    def test_non_array_commit_page_is_rejected(self):
+        with (patch.object(GUARD.subprocess, 'run', return_value=CompletedProcess([], 0, '{}')),
+              self.assertRaisesRegex(ValueError, 'Expected a GitHub commit list page')):
+            GUARD.api('pulls/1/commits', paginate=True)
+
     def test_key_checksum_mismatch_stops_before_gpg(self):
         def download(command, *, check):
             self.assertEqual(command[0], 'curl')

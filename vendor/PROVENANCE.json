@@ -78,7 +78,7 @@
     {
       "path": "vendor/rustcrypto-utils",
       "repository": "https://github.com/RustCrypto/utils.git",
-      "commit": "dee8d286f8e6bf91a1413b16b752dfbd2353ccd8",
+      "commit": "16f23350ed6e6ce3aac8df117887ed1f86b3362f",
       "crates": [
         {
           "name": "zeroize",
@@ -92,7 +92,7 @@
         },
         {
           "name": "block-buffer",
-          "version": "0.12.2",
+          "version": "0.12.3",
           "path": "vendor/rustcrypto-utils/block-buffer"
         },
         {
@@ -106,7 +106,7 @@
           "path": "vendor/rustcrypto-utils/cmov"
         }
       ],
-      "import_commit": "dee8d286f8e6bf91a1413b16b752dfbd2353ccd8"
+      "import_commit": "16f23350ed6e6ce3aac8df117887ed1f86b3362f"
     },
     {
       "path": "vendor/aeads",
@@ -152,7 +152,7 @@
     {
       "path": "vendor/universal-hashes",
       "repository": "https://github.com/RustCrypto/universal-hashes.git",
-      "commit": "c7afcf396f3795d79f13b5979f3948beb83834be",
+      "commit": "0eec1e09593a3cacbfaa1babd0669d3201664eb7",
       "crates": [
         {
           "name": "poly1305",
@@ -160,10 +160,10 @@
           "path": "vendor/universal-hashes/poly1305"
         }
       ],
-      "import_commit": "47d78da45b719912718a9af38f3f0b5cf4c8009e",
+      "import_commit": "003d63bc22e4fc9b242c78a65b287d9dd6161bc4",
       "patches": [
         {
-          "commit": "47d78da45b719912718a9af38f3f0b5cf4c8009e",
+          "commit": "003d63bc22e4fc9b242c78a65b287d9dd6161bc4",
           "files": [
             "poly1305/Cargo.toml",
             "poly1305/src/lib.rs"
@@ -175,7 +175,7 @@
     {
       "path": "vendor/hybrid-array",
       "repository": "https://github.com/RustCrypto/hybrid-array.git",
-      "commit": "88165faad1f7e0cc8c27f35498820b04b4522655",
+      "commit": "0b77fc8c2fcd364f0c0aa486ad3e71416ddc1986",
       "crates": [
         {
           "name": "hybrid-array",
@@ -183,7 +183,7 @@
           "path": "vendor/hybrid-array"
         }
       ],
-      "import_commit": "88165faad1f7e0cc8c27f35498820b04b4522655"
+      "import_commit": "0b77fc8c2fcd364f0c0aa486ad3e71416ddc1986"
     },
     {
       "path": "vendor/typenum",

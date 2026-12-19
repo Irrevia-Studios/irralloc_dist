@@ -4,8 +4,8 @@
 | --- | --- | --- |
 | `strength-reduce` | `10c15455b0ed5e92446973609fa16265d58c8fff` | `b1af83c9bbe8e9eaeb144016d1321d1953f22e8b` |
 | `stream-ciphers` | `1e55920c40f6a87dc290739f9c0cb8b386618e56` | `d094f9248065cf4c93d54e0765b2744ec02b7a61` |
-| `universal-hashes` | `c7afcf396f3795d79f13b5979f3948beb83834be` | `47d78da45b719912718a9af38f3f0b5cf4c8009e` |
-| `security-audit-skill` | `b76cf16b6b6b9d386f37ca15dbc8b4d292c9a7f6` | `954eaeb1c96788ca0f172ee5b6fe2c1888874d93` |
+| `universal-hashes` | `0eec1e09593a3cacbfaa1babd0669d3201664eb7` | `003d63bc22e4fc9b242c78a65b287d9dd6161bc4` |
+| `security-audit-skill` | `ff8913ca900023b4b50b7d0db54fb9c321d7d29f` | `e695d35e26789e21dc5a6c1e5945b33242a9444c` |
 
 ## strength_reduce
 

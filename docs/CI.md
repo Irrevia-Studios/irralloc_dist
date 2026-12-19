@@ -21,7 +21,8 @@ hardware exercised. [Verification guide](VERIFICATION.md)
 
 ## Jobs and toolchain inputs
 
-Actions are pinned by commit and official images by digest. The only host bind
+Jobs use the `ubuntu-26.04` GitHub-hosted runner. Actions are pinned by commit
+and official container images by digest. The only host bind
 mount is the checkout. The container bootstrap applies a fixed environment
 allowlist, `no-new-privileges`, and no persisted checkout credentials, host
 credential directories or Docker socket. The native suite limits the container
@@ -94,8 +95,10 @@ other development checks.
 
 Publication requires four passing distro jobs for the same source. The
 publisher checks the package names, checksums, provenance and that `master`
-still points to the tested commit. It verifies all twelve assets on a draft
-before publication. Private tags contain source SHA, run ID and attempt.
+still points to the tested commit. It compares the digest of each completed
+draft upload with the pre-upload digest of the verified file, then checks
+`master` again before publication. Private tags contain source SHA, run ID
+and attempt.
 Public tags are `v` plus the manifest version. Packages are unsigned.
 An interrupted upload may leave a draft. Native and Miri execute independently
 of this package publication gate.

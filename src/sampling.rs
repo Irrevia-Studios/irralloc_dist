@@ -227,7 +227,7 @@ impl Samples {
             };
         }
         if c::CANARY != 0
-            && !interior
+            && address == sample.user
             && !sample.references.cleared()
             // SAFETY: the sampling mutex stabilizes this validated page and
             // its permanent original type/entry owner across every reuse.
@@ -332,9 +332,11 @@ impl Samples {
         if address != sample.user && address - sample.user >= sample.retained {
             os::fatal("invalid sampled reference interior");
         }
-        // SAFETY: the sampled page is registered under this lock. Exact lookup
-        // checks its base canary, except for deliberately protected retirement.
-        unsafe { self.lookup_inner(sample.user, false) };
+        if address != sample.user {
+            // SAFETY: the interior lookup established this registered page
+            // under the same lock. Its exact base still needs a canary check.
+            unsafe { self.lookup_inner(sample.user, false) };
+        }
         // SAFETY: The sampling mutex serializes a validated registered slot and its permanent
         // type identity; only a final retired decrement permits reclaiming its page.
         unsafe {

@@ -11,15 +11,14 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from process_policy import limit_core_dumps
-from validation import require
+from validation import completed_build
 from toolchain import configure_tools, command_tools
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--build-dir', required=True)
 args = parser.parse_args()
 out = Path(args.build_dir).resolve()
 
-require((out / 'build-complete.json').is_file(), "Validation failed: (out / 'build-complete.json').is_file()")
-config = json.loads((out / 'configuration.json').read_text())
+config, _, marker = completed_build(out)
 env = {k: v for k, v in os.environ.items() if not k.startswith('CONFIG_')}
 env.update(config)
 configure_tools(env)
@@ -41,7 +40,7 @@ def run(command, label, expected=0, diagnostic=None, absent=None):
                        passed=passed, expected=wanted, diagnostic=diagnostic,
                        absent=absent, stdout=result.stdout, stderr=result.stderr))
     (out / 'compatibility-results.json').write_text(json.dumps(
-        dict(configuration=config, checks=checks), indent=2) + '\n')
+        dict(configuration=config, binary_sha256=marker['binary_sha256'], checks=checks), indent=2) + '\n')
     print(('PASS ' if passed else 'FAIL ') + label, flush=True)
     if not passed:
         raise SystemExit(result.stdout + result.stderr + '\nexit=' + str(result.returncode))
@@ -97,6 +96,7 @@ for mode in ['mismatch', 'interior-mismatch', 'quiet-interior']:
 slots = int(config.get('CONFIG_GUARDED_SLOTS', 128))
 for mode in ['privileged', 'privileged-opt-out']:
     run([binary, mode, slots], mode)
+run([binary, 'privileged-status-fork'], 'privileged status polls across fork')
 for mode in ['unsafe-repeat', 'permanent-active', 'permanent-revoked']:
     run([binary, mode], mode)
 run([binary, 'permanent-underflow'], 'permanently mapped revoke underflow', fatal,
@@ -108,5 +108,6 @@ if int(config.get('CONFIG_CLASS_REGION_SIZE', 34359738368)) <= 67108864:
 policy = out / 'runtime-policy'
 run(['rustc', '--edition=2024', *host_rust_flags(env), ROOT / 'tests/runtime_policy.rs',
      '-o', policy], 'compile conservative restart policy regression')
+run([policy, 'zero-origin'], 'restart windows start at monotonic second zero and survive repeated activation')
 run([policy], 'restart requires capacity pressure and sustained waste; recommendation is sticky')
 print(f'{len(checks)} compatibility checks passed')

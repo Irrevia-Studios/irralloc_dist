@@ -63,7 +63,7 @@ def main():
                                '--manifest-path', ROOT / manifest], 'frozen graph ' + manifest))
         members = set(graph['workspace_members'])
         active = {item['name']: item['version'] for item in graph['packages'] if item['id'] not in members}
-        expected = ({'irralloc-allocator': '1.0.2'} if 'tests/rust-wrapper' in manifest
+        expected = ({'irralloc-allocator': '1.0.3'} if 'tests/rust-wrapper' in manifest
                     else {} if 'rust/irralloc-allocator' in manifest else versions())
         check('exact local graph ' + manifest, active == expected and all(item['source'] is None for item in graph['packages']))
     rust = sorted(ROOT.glob('tests/*.rs'))

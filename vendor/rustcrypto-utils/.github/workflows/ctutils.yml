@@ -55,20 +55,18 @@ jobs:
       - run: cargo build --target ${{ matrix.target }}
       - run: cargo build --target ${{ matrix.target }} --features alloc
 
-  checkct:
+  ctverify:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        overflow-checks: ["false", "true"]
-    env:
-      CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: ${{ matrix.overflow-checks }}
+        backend: [binsec, wasmcop]
     steps:
       - uses: actions/checkout@v7
-      - uses: RustCrypto/cargo-checkct@main
+      - uses: RustCrypto/ctverify@master
         with:
+          backend: ${{ matrix.backend }}
           directory: ctutils
-          timeout: 120
-          checks: control-flow,memory-access,dividend,divisor
 
   minimal-versions:
     uses: RustCrypto/actions/.github/workflows/minimal-versions.yml@master

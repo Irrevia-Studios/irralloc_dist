@@ -16,8 +16,13 @@ int main(void) {
   memset(p, 0x41, 32768);
   __typed_alloc_v1_free(&type, p);
   errno = EDOM;
-  int result = irralloc_malloc_trim(0);
-  int error = errno;
-  printf("quarantined trim result: %d\n", result);
-  return result == 1 && error == EDOM ? 0 : 1;
+  int first = irralloc_malloc_trim(0);
+  int first_error = errno;
+  int second = irralloc_malloc_trim(0);
+  int second_error = errno;
+  printf("quarantined trim results: %d then %d\n", first, second);
+  return first == 1 && second == 0 && first_error == EDOM &&
+                 second_error == EDOM
+             ? 0
+             : 1;
 }

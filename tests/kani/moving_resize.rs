@@ -8,8 +8,8 @@ use core::cell::Cell;
 #[kani::proof]
 fn moving_resize_has_one_completion_and_preserves_a_failed_owner() {
     let original: u8 = kani::any();
-    let requested: usize = kani::any();
-    let usable: usize = kani::any();
+    let new_requested: usize = kani::any();
+    let old_requested: usize = kani::any();
     let offset: usize = kani::any();
     let succeeds: bool = kani::any();
     let supplied = succeeds.then_some(1);
@@ -17,11 +17,11 @@ fn moving_resize_has_one_completion_and_preserves_a_failed_owner() {
     let live = Cell::new(true);
     let old = Cell::new(original);
     let replacement = Cell::new(None);
-    let bytes = requested.min(usable);
+    let bytes = new_requested.min(old_requested);
 
     let result = moving_resize::replace(
-        requested,
-        usable,
+        new_requested,
+        old_requested,
         || {
             assert_eq!(stage.replace(1), 0);
             supplied

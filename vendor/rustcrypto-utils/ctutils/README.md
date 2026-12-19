@@ -48,18 +48,17 @@ This crate is designed to operate in constant-time on the following CPU
 architectures:
 
 - `arm` (32-bit)
-- `aarch64`
+- `aarch64` ✅
 - `riscv32` ✅️
 - `riscv64`️
 - `thumbv6` ✅
 - `thumbv7` (with checks for `thumbv7em` ✅)
 - `x86`️
 - `x86_64` ✅
-- `wasm32`
+- `wasm32` (sampled with [Wasmcop] on Cranelift and Singlepass)
 
-✅: indicates architectures where we use [`cargo checkct`] / [BINSEC] in CI to
-ensure that, for functions with `checkct` assertions, changes do not introduce
-variable-time operations.
+✅ indicates architectures where CI uses [`ctverify`] and [BINSEC] to check
+the operations covered by our verification driver.
 
 Please [file a security advisory] if you notice non-constant-time CPU
 instructions (e.g. branches, secret-dependent address calculations) being
@@ -127,5 +126,8 @@ dual licensed as above, without any additional terms or conditions.
 [`cmov`]: https://docs.rs/cmov
 [`subtle`]: https://docs.rs/subtle
 [`crypto-bigint`]: https://docs.rs/crypto-bigint
+[`ctverify`]: https://github.com/RustCrypto/ctverify
+[BINSEC]: https://binsec.github.io/
+[Wasmcop]: https://github.com/jedisct1/wasmcop
 [file a security advisory]: https://github.com/RustCrypto/utils/security/advisories/new
 [RUSTSEC-2026-0385]: https://rustsec.org/advisories/RUSTSEC-2026-0385.html

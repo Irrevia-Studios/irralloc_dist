@@ -52,22 +52,17 @@ jobs:
       - run: cargo build --target ${{ matrix.target }} --all-features
       - run: cargo build --target ${{ matrix.target }} --all-features --release
 
-  checkct:
+  ctverify:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [binsec, wasmcop]
     steps:
       - uses: actions/checkout@v7
-      - uses: RustCrypto/cargo-checkct@main
+      - uses: RustCrypto/ctverify@master
         with:
-          directory: cmov
-          timeout: 120
-          checks: control-flow,memory-access,dividend,divisor
-
-  checkct-wasm:
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: RustCrypto/cargo-checkct/wasm@main
-        with:
+          backend: ${{ matrix.backend }}
           directory: cmov
 
   minimal-versions:

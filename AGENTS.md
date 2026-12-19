@@ -154,7 +154,7 @@ push the authorized signed change and inspect the applicable workflow results,
 including both Miri jobs when required. Documentation-only changes require
 link, command and factual review without an allocator suite solely for prose.
 
-Use Clang/LLVM 23.1.7 and Rust/Cargo 1.100.1 with matching Clippy, Rustfmt
+Use Clang/LLVM 23.1.8 and Rust/Cargo 1.100.1 with matching Clippy, Rustfmt
 and rust-src. Select those tools on PATH and unset unrelated `CONFIG_*`
 and Rust flag variables. Complete each build before running its verifier.
 
@@ -210,7 +210,7 @@ approval for that exact harness. General local validation does not
 authorize it. When implementing one, update these instructions, the agent
 entry points and the verification guide before publication.
 
-Use nightly-2026-12-12 for the Miri harness and exporter.
+Use nightly-2026-12-19 for the Miri harness and exporter.
 Run both Stacked Borrows and Tree Borrows, including implicit writes in
 Tree Borrows, strict provenance, symbolic alignment, recursive validation,
 full error backtraces, maximum preemption and multiple seeds. Keep aliasing,
@@ -227,6 +227,14 @@ selected scope. Toolchain std-vendor components stay outside the allocator
 graph.
 
 ## Document and publish
+
+Apply the constraints in the
+[sales-agent repository](https://github.com/Irrevia-Studios/sales-agent.git)
+to all irralloc-owned documentation, including internal and restricted
+materials. Consult the guidance through authorized access. The sales-agent
+repository's contents are confidential and proprietary. Keep them outside this
+project and never commit them to irralloc, including in commit messages,
+vendored files, or restricted history.
 
 Explain current behavior, limits and prerequisites in complete, direct
 sentences. Give the purpose and a definition before detailed mechanisms

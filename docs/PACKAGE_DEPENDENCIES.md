@@ -24,7 +24,7 @@ archives and matching Cargo, Clippy, Rustfmt, host std and rust-src. Set their
 installed prefixes in the build environment:
 
 ```sh
-export IRRALLOC_LLVM_ROOT=/path/to/official/llvm-23.1.7
+export IRRALLOC_LLVM_ROOT=/path/to/official/llvm-23.1.8
 export IRRALLOC_RUST_ROOT="$(rustup run 1.100.1 rustc --print sysroot)"
 python3 packaging/official_toolchain.py
 ```

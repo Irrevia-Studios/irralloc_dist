@@ -13,7 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from hardening import TARGET, configure_rust
 from toolchain import command_tools
-from record_verification import verified_checks
+from record_verification import verified_checks, verified_profile_checks
+from validation import completed_build, matching_build_source, require
 
 PROFILES = {
     'production': {},
@@ -66,7 +67,7 @@ def main():
     parser.add_argument('--output', default=str(ROOT / 'builds/matrix'))
     parser.add_argument('--profiles', nargs='+', choices=list(PROFILES), default=list(PROFILES))
     parser.add_argument('--reuse-build', action='store_true',
-                        help='Verify completed builds only when their recorded options match exactly.')
+                        help='Verify completed builds whose recorded options and source inputs match.')
     parser.add_argument('--skip-probes', action='store_true')
     args = parser.parse_args()
     if len(set(args.profiles)) != len(args.profiles):
@@ -110,11 +111,11 @@ def main():
         configuration = {'CONFIG_' + key: value for key, value in PROFILES[name].items()}
         env = {**base, **configuration, 'BUILD_DIR': str(directory)}
         complete = directory / 'build-complete.json'
-        if args.reuse_build and complete.is_file():
-            if json.loads((directory / 'configuration.json').read_text()) != configuration:
-                raise SystemExit('Completed build options differ for ' + name)
-        else:
+        if not args.reuse_build or not complete.is_file():
             run([sys.executable, ROOT / 'build.py'], env, directory / 'build.log')
+        built_configuration, _, marker = completed_build(directory)
+        require(built_configuration == configuration, 'Completed build options differ for ' + name)
+        matching_build_source(directory, ROOT, marker)
         if name == 'tiny-metadata':
             drivers = ['tests/metadata_pool_check.py', 'tests/refcount_check.py']
         elif name == 'enforced-mpk':
@@ -144,20 +145,22 @@ def main():
                  '-W', 'clippy::restriction', '-D', 'warnings'],
                 lint_env, directory / 'clippy.log')
         evidence = {}
+        _, library, current_marker = completed_build(directory)
+        require(current_marker == marker, 'Completed build changed during verification for ' + name)
+        digest = marker['binary_sha256']
         for filename in ('verification-results.json', 'reference-results.json',
                          'review-results.json', 'metadata-pool-results.json', 'compatibility-results.json',
                          'wrapper-results.json', 'gvisor-results.json'):
             path = directory / filename
             if path.is_file():
                 content = json.loads(path.read_text())
-                checks = verified_checks(filename, content, configuration)
+                checks = verified_profile_checks(filename, content, configuration, digest)
                 evidence[filename] = len(checks)
                 if 'capabilities' in content:
                     evidence['capabilities'] = content['capabilities']
-        binary = directory / 'libirralloc.so'
         summary['profiles'].append({'name': name, 'configuration': configuration,
-                                    'binary_bytes': binary.stat().st_size,
-                                    'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
+                                    'binary_bytes': len(library),
+                                    'binary_sha256': digest,
                                     'checks': evidence})
         save()
         print('PASS profile ' + name, flush=True)

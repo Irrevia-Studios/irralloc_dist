@@ -26,8 +26,9 @@ Unallocatable requests, including sizes above `PTRDIFF_MAX`, return NULL with
 resize, free and reference operations preserve errno. A moving resize keeps
 the original type, entry version and isolation choice and may reduce alignment
 to the ordinary 16-byte minimum. It allocates a distinct replacement, copies
-the bounded live extent and retires the old owner. A failed in-mapping growth
-restores the protected tail before returning. Failure to restore it is fatal.
+the smaller of the old and new requested sizes and retires the old owner.
+A failed in-mapping growth restores the protected tail before returning.
+Failure to restore it is fatal.
 [Reference behavior during resize](REFERENCE_COUNTS.md#resize-and-retained-extents)
 
 ## Supply a descriptor
@@ -196,11 +197,12 @@ relinquished bytes unless references retain the old extent.
 `irralloc_malloc_info` returns -1 and sets `EINVAL` for invalid options or a
 null stream.
 
+The native adapter holds the stream lock for one complete XML record.
 Statistics callbacks may allocate once metadata locks are released. They must
 return normally, preserve disabled cancellation and keep exceptions, nonlocal
 jumps and thread exit outside the Rust frames. The native adapter restores
-the prior cancellation state after formatting. Buffered success leaves later
-flushes subject to I/O failure. Entropy and diagnostics use libc's
+the prior cancellation state after unlocking the stream. Buffered success
+leaves later flushes subject to I/O failure. Entropy and diagnostics use libc's
 non-cancelling syscall entry. Allocator calls are unsafe under arbitrary
 asynchronous cancellation or signal-handler reentry.
 

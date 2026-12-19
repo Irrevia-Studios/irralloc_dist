@@ -13,13 +13,13 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from toolchain import command_tools
 from hardening import TARGET, configure_rust, configuration_environment
-from validation import completed_configuration, require
+from validation import completed_build, require
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--build-dir', required=True)
 args = parser.parse_args()
 out = pathlib.Path(args.build_dir).resolve()
-configuration = completed_configuration(out)
+configuration, _, marker = completed_build(out)
 for name, expected in [('CONFIG_TYPE_METADATA_REGION_SIZE', '4096'),
                        ('CONFIG_SLAB_QUARANTINE_RANDOM_LENGTH', '0'),
                        ('CONFIG_SLAB_QUARANTINE_QUEUE_LENGTH', '0')]:
@@ -44,7 +44,8 @@ def run(command, expected=0):
                         passed=result.returncode == expected,
                         seconds=time.monotonic() - start))
     (out / 'metadata-pool-results.json').write_text(
-        json.dumps(dict(configuration=configuration, checks=records), indent=2) + '\n')
+        json.dumps(dict(configuration=configuration, binary_sha256=marker['binary_sha256'],
+                        checks=records), indent=2) + '\n')
     if result.returncode != expected:
         raise SystemExit(result.stdout + result.stderr)
 

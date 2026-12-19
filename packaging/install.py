@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Stage the public production DSO, development interface and license notices."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from validation import completed_build, require
 
 
 def main():
@@ -26,15 +29,16 @@ def main():
         path = Path(getattr(args, name))
         if not path.is_absolute() or '..' in path.parts:
             parser.error('--' + name + ' must be an absolute package path without parent components')
-    complete = json.loads((build / 'build-complete.json').read_text())
-    config = json.loads((build / 'configuration.json').read_text())
+    config, library, complete = completed_build(build)
     tools = json.loads((build / 'toolchain.json').read_text())
-    if (not complete['complete'] or complete['lto'] != 'deferred-full'
-            or config.get('CONFIG_NATIVE') != 'false'
+    if (config.get('CONFIG_NATIVE') != 'false'
             or config.get('CONFIG_RUST_UB_CHECKS', 'false') != 'false'
             or config.get('CONFIG_POLLY', 'true') != 'true'
             or tools['cxx_standard_library'] != 'libstdc++'):
         raise SystemExit('Packaging requires a completed baseline-CPU production build with Polly and libstdc++')
+    header = (ROOT / 'include/irralloc.h').read_bytes()
+    require(complete.get('header_sha256') == hashlib.sha256(header).hexdigest(),
+            'Public header differs from the completed build; rebuild before packaging')
 
     def write(relative, data, mode=0o644):
         destination = stage / relative.lstrip('/')
@@ -42,8 +46,8 @@ def main():
         destination.write_bytes(data)
         destination.chmod(mode)
 
-    write(args.libdir + '/libirralloc.so', (build / 'libirralloc.so').read_bytes(), 0o755)
-    write('/usr/include/irralloc.h', (ROOT / 'include/irralloc.h').read_bytes())
+    write(args.libdir + '/libirralloc.so', library, 0o755)
+    write('/usr/include/irralloc.h', header)
     metadata = (ROOT / 'packaging/irralloc.pc').read_text().replace(
         'libdir=${prefix}/lib', 'libdir=' + args.libdir)
     write(args.libdir + '/pkgconfig/irralloc.pc', metadata.encode())

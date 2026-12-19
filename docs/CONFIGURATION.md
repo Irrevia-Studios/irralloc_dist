@@ -86,7 +86,7 @@ requested extent. [Lifetime policies](RUNTIME_POLICY.md)
 | CONFIG_GUARD_SIZE_DIVISOR | 2 | At least 1. Controls large randomized guard extent. |
 | CONFIG_REGION_QUARANTINE_RANDOM_LENGTH | 256 | 0–65536 random delayed-unmap entries. |
 | CONFIG_REGION_QUARANTINE_QUEUE_LENGTH | 1024 | 0–65536 FIFO entries. |
-| CONFIG_REGION_QUARANTINE_SKIP_THRESHOLD | 33554432 | Mappings at least this size bypass mapping quarantine. |
+| CONFIG_REGION_QUARANTINE_SKIP_THRESHOLD | 33554432 | Ordinary large allocations bypass mapping quarantine when their current rounded allocation size meets this threshold. Guard pages and retained reservation space do not count toward it. |
 | CONFIG_GUARDED_SAMPLE_RATE | 10000 | Eligible attempt probability 1/N. Zero disables and one forces attempts. |
 | CONFIG_GUARDED_SLOTS | 128 | 0–65536 sample slots. |
 | CONFIG_GUARDED_QUARANTINE_LENGTH | 64 | Protected sample FIFO. Zero is allowed. A positive length must be smaller than the slot count. |

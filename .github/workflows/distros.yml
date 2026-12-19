@@ -19,7 +19,7 @@ jobs:
   distros:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'Irrevia-Studios/irralloc_dist' && github.actor != 'dependabot[bot]'
       && github.event.deleted == false
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 180
     permissions:
       contents: read
@@ -60,13 +60,13 @@ jobs:
       matrix:
         include:
         - distro: arch
-          image: archlinux:base-devel@sha256:4ae23828f35c51930f5c86bb48832100e371907cd9762bd1a1ff5dcee6dae062
+          image: archlinux:base-devel@sha256:77c25013573c376b92eb96021aa0e2920d7430c0cb81c44dcfe98838d4b05b4a
           licenses: arch
         - distro: fedora
           image: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
           licenses: fedora
         - distro: debian
-          image: debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+          image: debian:trixie@sha256:a6a49c76a9f57125e5351d1fabd20e68b6ee5a0d4a2346dc95e793f240f081c9
           licenses: debian
         - distro: ubuntu
           image: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
@@ -75,7 +75,7 @@ jobs:
     needs: distros
     if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'Irrevia-Studios/irralloc_dist' && github.actor != 'dependabot[bot]'
       && github.event.deleted == false
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: write

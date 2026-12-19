@@ -15,9 +15,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from toolchain import command_tools
-from validation import require
+from validation import completed_build, matching_build_source, require
 ENV = os.environ.copy()
-REPORTS = ['build-results.json', 'configuration.json', 'hardening.json',
+REPORTS = ['build-results.json', 'build-source.json', 'configuration.json', 'hardening.json',
            'build-complete.json', 'core-sysroot.json', 'rust-invocations.jsonl',
            'toolchain.json', 'native-policy.json', 'layout.json', 'wrapper-results.json',
            'verification-results.json', 'reference-results.json', 'review-results.json',
@@ -95,6 +95,15 @@ def verified_checks(filename, content, configuration):
     return checks
 
 
+def verified_profile_checks(filename, content, configuration, binary_sha256):
+    """Check the identity and completion of a live profile report."""
+    require(content.get('configuration') == configuration,
+            'Verification report configuration differs from the build: ' + filename)
+    require(content.get('binary_sha256') == binary_sha256,
+            'Verification report library digest is missing or differs: ' + filename)
+    return verified_checks(filename, content, configuration)
+
+
 def completed_matrix(directory):
     path = directory / 'matrix-results.json'
     matrix = json.loads(path.read_text())
@@ -129,14 +138,20 @@ def main():
     elf_records = []
     runtime_paths = set()
 
-    def export_profile(name, directory, library_name):
+    def export_profile(name, directory, library_name, profile=None):
         directory = directory.resolve()
-        require(json.loads((directory / 'build-complete.json').read_text())['complete'], "Validation failed: json.loads((directory / 'build-complete.json').read_text())['complete']")
+        configuration, library, marker = completed_build(directory)
+        build_source = matching_build_source(directory, ROOT, marker)
+        require(build_source.get('revision') == records['source_commit'],
+                'Completed build revision differs from the exported source commit for ' + name)
         binary = directory / 'libirralloc.so'
-        digest = sha(binary)
-        item = dict(name=name, configuration=json.loads((directory / 'configuration.json').read_text()),
+        digest = marker['binary_sha256']
+        if profile is not None:
+            require(profile.get('binary_sha256') == digest and profile.get('configuration') == configuration,
+                    'Completed matrix profile differs from the build for ' + name)
+        item = dict(name=name, configuration=configuration,
                     build_directory=str(directory), evidence_directory=name,
-                    cxx_standard_library=library_name, binary_bytes=binary.stat().st_size,
+                    cxx_standard_library=library_name, binary_bytes=len(library),
                     binary_sha256=digest, checks={})
         destination = out / name
         destination.mkdir(exist_ok=True)
@@ -146,10 +161,8 @@ def main():
                 continue
             if filename.endswith('results.json') and filename != 'build-results.json':
                 content = json.loads(source.read_text())
-                verified_checks(filename, content, item['configuration'])
-                if 'binary_sha256' in content:
-                    require(content['binary_sha256'] == digest, source)
-                item['checks'][filename] = len(content['checks'])
+                checks = verified_profile_checks(filename, content, configuration, digest)
+                item['checks'][filename] = len(checks)
                 if 'capabilities' in content:
                     item['checks']['capabilities'] = content['capabilities']
             shutil.copyfile(source, destination / filename)
@@ -202,7 +215,7 @@ def main():
         records['commands'].extend(matrix['commands'])
         for profile in matrix['profiles']:
             name = profile['name'] if label == 'native' else 'libcxx-' + profile['name']
-            export_profile(name, directory / profile['name'], library)
+            export_profile(name, directory / profile['name'], library, profile)
         for filename in ['hardening-probes.json', 'handler-cfi-probes.json']:
             source = directory / 'hardening-probes' / filename
             evidence = json.loads(source.read_text())

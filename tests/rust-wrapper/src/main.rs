@@ -13,6 +13,7 @@ unsafe extern "C" {
     fn irralloc_malloc_object_size(pointer: *const u8) -> usize;
     fn irralloc_malloc(size: usize) -> *mut u8;
     fn irralloc_free(pointer: *mut u8);
+    fn irralloc_last_allocation_failure() -> u32;
     fn __typed_alloc_v1_describe(pointer: *mut u8, out: *mut Descriptor) -> i32;
     fn fork() -> i32;
     fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
@@ -158,8 +159,14 @@ fn main() {
         }
         let impossible =
             Layout::from_size_align(1usize << 62, 16).expect("valid but unavailable layout");
+        let layout = Layout::new::<u64>();
+        let retained = NonNull::new(ALLOCATOR.alloc(layout)).expect("allocation before failure");
         assert!(ALLOCATOR.alloc(impossible).is_null());
         assert!(ALLOCATOR.alloc_zeroed(impossible).is_null());
+        let resource_failure = 1;
+        assert_eq!(irralloc_last_allocation_failure(), resource_failure);
+        ALLOCATOR.dealloc(retained.as_ptr(), layout);
+        assert_eq!(irralloc_last_allocation_failure(), resource_failure);
     }
     println!(
         "Rust global allocator: alignment, zeroing, resize, failure preservation, Box/Vec and threads pass"

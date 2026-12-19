@@ -29,6 +29,21 @@ def main():
         require(not exporter.nonexecutable_stack(listing),
                 'Missing, incomplete or duplicate stack headers accepted')
     checks.append(dict(label='stack permissions include split executable flag tokens', passed=True))
+    filename = 'reference-results.json'
+    profile = dict(configuration={}, binary_sha256='current',
+                   checks=[dict(label='reference state rejects retired-zero', passed=True)])
+    require(exporter.verified_profile_checks(filename, profile, {}, 'current') == profile['checks'],
+            'Matching verification report was rejected')
+    for report in [{**profile, 'binary_sha256': 'previous'},
+                   {**profile, 'configuration': {'CONFIG_NATIVE': 'false'}},
+                   {'configuration': profile['configuration'], 'checks': profile['checks']}]:
+        try:
+            exporter.verified_profile_checks(filename, report, {}, 'current')
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError('Verification report for a different or unknown build was accepted')
+    checks.append(dict(label='live verification reports require matching library and configuration', passed=True))
     arguments = ['metadata-fixture', '-J']
     failure = subprocess.CompletedProcess(arguments, 1, 'partial output', 'CPU sysfs unavailable')
     success = subprocess.CompletedProcess(arguments, 0, 'complete output', '')

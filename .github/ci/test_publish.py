@@ -31,7 +31,9 @@ class Publisher(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             self.assets(root)
-            self.assertEqual(len(CI.verify_assets(root, COMMIT)), 12)
+            expected = {p.name: 'sha256:' + hashlib.sha256(p.read_bytes()).hexdigest()
+                        for p in root.iterdir()}
+            self.assertEqual(CI.verify_assets(root, COMMIT), expected)
             next(root.glob('*.rpm')).write_bytes(b'altered')
             with self.assertRaisesRegex(SystemExit, 'checksum'):
                 CI.verify_assets(root, COMMIT)
@@ -64,6 +66,33 @@ class Publisher(unittest.TestCase):
         with patch.object(CI, 'api', return_value={'object': {'sha': 'b' * 40}}):
             with self.assertRaisesRegex(SystemExit, 'superseded'):
                 CI.check_source_current(COMMIT)
+
+    def test_draft_stays_unpublished_without_complete_matching_upload(self):
+        expected = {'package': 'sha256:' + 'a' * 64}
+        valid = {'name': 'package', 'state': 'uploaded', 'digest': expected['package']}
+        cases = [[], [valid, valid], [{**valid, 'state': 'starter'}],
+                 [{**valid, 'digest': None}], [{**valid, 'digest': 'sha256:' + 'b' * 64}]]
+        for assets in cases:
+            with (self.subTest(assets=assets), patch.object(CI, 'api', return_value=assets),
+                  patch.object(CI.subprocess, 'run') as command):
+                with self.assertRaisesRegex(SystemExit, 'release remains a draft'):
+                    CI.publish_draft(7, COMMIT, expected)
+                command.assert_not_called()
+
+    def test_draft_rechecks_source_after_upload(self):
+        expected = {'package': 'sha256:' + 'a' * 64}
+        assets = [{'name': 'package', 'state': 'uploaded', 'digest': expected['package']}]
+        with (patch.object(CI, 'api', side_effect=[assets, {'object': {'sha': 'b' * 40}}]),
+              patch.object(CI.subprocess, 'run') as command):
+            with self.assertRaisesRegex(SystemExit, 'superseded'):
+                CI.publish_draft(7, COMMIT, expected)
+            command.assert_not_called()
+        with (patch.object(CI, 'api', side_effect=[assets, {'object': {'sha': COMMIT}}]),
+              patch.object(CI.subprocess, 'run') as command):
+            CI.publish_draft(7, COMMIT, expected)
+            command.assert_called_once_with(
+                ['gh', 'api', '--method', 'PATCH', f'repos/{CI.REPOSITORY}/releases/7',
+                 '-F', 'draft=false'], check=True)
 
 
 if __name__ == '__main__':

@@ -222,6 +222,7 @@ int main(int argc, char **argv) {
   }
   if (strcmp(argv[1], "class-budget") == 0) {
     assert(__typed_alloc_v1_malloc(&a, 500) == NULL && errno == ENOMEM);
+    assert(irralloc_last_allocation_failure() == IRRALLOC_FAILURE_CAPACITY);
     void *p = malloc(500);
     assert(p);
     free(p);

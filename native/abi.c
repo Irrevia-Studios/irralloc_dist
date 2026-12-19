@@ -13,7 +13,7 @@ void *irralloc_bootstrap_state_get(void);
 void irralloc_bootstrap_state_set(void *);
 unsigned irralloc_failure_reason_get(void);
 void irralloc_failure_reason_set(unsigned);
-int irralloc_malloc_info_impl(int, FILE *);
+int irralloc_malloc_info_impl(FILE *);
 static _Thread_local unsigned allocation_failure_reason
     __attribute__((tls_model("initial-exec")));
 unsigned irralloc_failure_reason_get(void) { return allocation_failure_reason; }
@@ -98,9 +98,9 @@ IRRALLOC_PUBLIC struct mallinfo mallinfo(void) { return irralloc_mallinfo(); }
 IRRALLOC_PUBLIC struct mallinfo2 mallinfo2(void) {
   return irralloc_mallinfo2();
 }
-/* FILE output can cancel. Keep cancellation disabled while Rust owns the
- * formatting frames, then restore the caller's state only after they return.
- * Pending asynchronous cancellation can unwind through this native frame.
+/* Keep one complete XML record together on a shared stream. Disable
+ * cancellation across the FILE lock and Rust formatting, then release the
+ * lock before restoring the caller's state, which can deliver cancellation.
  * FILE pointers are opaque libc handles and are only forwarded here.
  */
 #ifdef __clang__
@@ -108,10 +108,16 @@ IRRALLOC_PUBLIC struct mallinfo2 mallinfo2(void) {
 #endif
 IRRALLOC_PUBLIC int irralloc_malloc_info(int options, FILE *stream) {
   int previous, result, saved_errno;
+  if (options != 0 || stream == NULL) {
+    errno = EINVAL;
+    return -1;
+  }
   if (pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &previous) != 0)
     abort();
-  result = irralloc_malloc_info_impl(options, stream);
+  flockfile(stream);
+  result = irralloc_malloc_info_impl(stream);
   saved_errno = errno;
+  funlockfile(stream);
   if (pthread_setcancelstate(previous, NULL) != 0)
     abort();
   errno = saved_errno;

@@ -15,7 +15,7 @@ synchronization.
 
 ## Build and load
 
-Use Clang/LLVM 23.1.7, Rust/Cargo 1.100.1 with matching Clippy, Rustfmt and
+Use Clang/LLVM 23.1.8, Rust/Cargo 1.100.1 with matching Clippy, Rustfmt and
 rust-src, and Python 3.11 or later. The target requires 4096-byte pages.
 The build uses the frozen local Cargo graph and combines the Rust and native
 inputs through full link-time optimization. See [build prerequisites](docs/BUILD.md#prerequisites).
@@ -63,15 +63,27 @@ CHKTAG is outside the current implementation.
 | What has a result actually exercised? | [Verification](docs/VERIFICATION.md), [Miri](docs/MIRI.md), [CI](docs/CI.md), [benchmarking](docs/BENCHMARKS.md) |
 | Which inputs and notices go into a package? | [Dependencies](docs/DEPENDENCIES.md), [package requirements](docs/PACKAGE_DEPENDENCIES.md), [distribution licenses](docs/DISTRIBUTION_LICENSES.md) |
 
+## Cite irralloc
+
+On GitHub, open **Cite this repository** to copy the preferred citation in
+APA or BibTeX. When citing a particular release, use its source snapshot's
+citation metadata for the version and distribution URL.
+
+The citation message describes the lineage. Include the lineage in your work
+or publication when you cite irralloc. The references identify both upstream
+repositories. [Citation metadata](CITATION.cff)
+
 ## Source and reporting
 
-Public releases are source snapshots. Irrevia Studios manages access to private
+Stable releases are source snapshots. Irrevia Studios manages access to private
 development history, and access requests are currently closed.
 [Distribution repository](https://github.com/Irrevia-Studios/irralloc_dist)
 
 Project source is available under the [MIT license](LICENSE). The
 [third-party notices](third_party.md) identify retained terms and attribution.
 Send vulnerability reports through the [private reporting process](security.md).
+For conduct expectations and reporting, see the [Code of Conduct](CODE_OF_CONDUCT.md).
+For decision, validation, and release rules, see [Governance](GOVERNANCE.md).
 
 irralloc is independent of GrapheneOS™ and is neither affiliated with nor
 endorsed by it. irralloc was forked from the GlassROM fork of hardened_malloc.

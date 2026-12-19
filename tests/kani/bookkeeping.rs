@@ -369,8 +369,10 @@ mod state {
 }
 
 mod runtime {
-    use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
     pub static PRIVILEGED: AtomicBool = AtomicBool::new(false);
+    pub static CONSUMED_SLAB_BYTES: AtomicUsize = AtomicUsize::new(0);
+    pub static SLAB_CAPACITY_BYTES: AtomicUsize = AtomicUsize::new(0);
     pub fn privileged() -> bool {
         PRIVILEGED.load(Relaxed)
     }
@@ -382,7 +384,10 @@ mod runtime {
     }
     pub const fn allocated(_: usize) {}
     pub const fn retired(_: usize) {}
-    pub const fn note_slab_pressure(_: usize, _: usize) {}
+    pub fn note_slab_pressure(consumed: usize, capacity: usize) {
+        CONSUMED_SLAB_BYTES.store(consumed, Relaxed);
+        SLAB_CAPACITY_BYTES.store(capacity, Relaxed);
+    }
 }
 
 mod interop {
@@ -512,9 +517,13 @@ fn large_lookup_skips_tombstones_and_excludes_unused_extent() {
 
 #[kani::proof]
 #[kani::unwind(8)]
-fn one_slot_slab_reports_exhaustion_after_its_first_allocation() {
+fn one_slot_class_reports_exhaustion_and_counts_only_whole_slabs() {
     use core::sync::atomic::Ordering::Relaxed;
     const CLASS: usize = 37;
+    let whole_slabs = 1 + usize::from(kani::any::<bool>());
+    let whole_slab_bytes = whole_slabs * os::SLAB_SIZE;
+    // The suffix can hold neither a usable slab nor a guard slab.
+    let region_bytes = whole_slab_bytes + 2 * os::PAGE;
     os::model_slab(Box::leak(Box::new(os::SlabStorage::ZERO)));
     // SAFETY: Class's primitive bookkeeping and modeled cache, RNG and
     // divider representations accept zero. Initialization installs divisors.
@@ -524,7 +533,7 @@ fn one_slot_slab_reports_exhaustion_after_its_first_allocation() {
         0,
         os::SLAB_BASE,
         os::SLAB_META,
-        2 * os::SLAB_SIZE,
+        region_bytes,
         &mut random::Random::default(),
     );
     assert_eq!(class.slots, 1);
@@ -536,6 +545,10 @@ fn one_slot_slab_reports_exhaustion_after_its_first_allocation() {
     unsafe {
         let p = class.allocate(state, 0, capacity).unwrap();
         assert_eq!(p, os::SLAB_BASE);
+        // One allocation consumes the only slab or adds a guard that consumes
+        // the other. The remaining reservation bytes cannot change capacity.
+        assert_eq!(runtime::CONSUMED_SLAB_BYTES.load(Relaxed), whole_slab_bytes);
+        assert_eq!(runtime::SLAB_CAPACITY_BYTES.load(Relaxed), whole_slab_bytes);
         assert_eq!(class.allocate(state, 0, capacity), None);
         assert_eq!(os::ERRNO.load(Relaxed), os::ENOMEM);
         assert_eq!(os::FAILURE.load(Relaxed), 2);

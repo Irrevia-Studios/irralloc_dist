@@ -16,9 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from rust_lint_policy import RUST_LINT_FLAGS
 
-NIGHTLY = '2026-12-12'
-NIGHTLY_COMMIT = 'cb1dc3302d6e598161c726988f4a6257fe5f2a74'
-NIGHTLY_MANIFEST_SIGNATURE_SHA256 = 'e0b7271674f0ba01f5931de3fa22aa9409211281e903bc30ed8935aff359694f'
+NIGHTLY = '2026-12-19'
+NIGHTLY_COMMIT = 'f80689d74e29de2854c17080202a458e0a690646'
+NIGHTLY_MANIFEST_SIGNATURE_SHA256 = '079e5b7bf6962224d49e3f62ca3c5343e9e85634da37dc91d7c632319da1f77e'
 DEFAULT_TOOLCHAIN = (Path(os.environ.get('RUSTUP_HOME', Path.home() / '.rustup')) /
                      'toolchains' / ('nightly-' + NIGHTLY + '-x86_64-unknown-linux-gnu'))
 CONFIGURATION = dict(N_ARENA='2', EXTENDED_SIZE_CLASSES='false',

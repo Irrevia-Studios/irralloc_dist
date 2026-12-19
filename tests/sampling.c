@@ -97,10 +97,11 @@ int main(int argc, char **argv) {
   struct mallinfo2 before = irralloc_mallinfo2();
   unsigned char *p = sample(&a, &base);
   memset(p, 0x58, 500);
-  assert(irralloc_malloc_usable_size(p) >= 500 &&
-         irralloc_malloc_object_size(p + 7) ==
-             irralloc_malloc_usable_size(p) - 7);
-  assert(irralloc_malloc_object_size_fast(p) == irralloc_malloc_usable_size(p));
+  assert(irralloc_malloc_usable_size(p) == 500);
+  assert(irralloc_malloc_object_size(p) == 500);
+  assert(__typed_alloc_v1_malloc_object_size(&a, p) == 500);
+  assert(irralloc_malloc_object_size(p + 7) == 493);
+  assert(irralloc_malloc_object_size_fast(p) == 500);
   p = realloc(p, 501);
   assert(p);
   for (unsigned i = 0; i < 500; i++)

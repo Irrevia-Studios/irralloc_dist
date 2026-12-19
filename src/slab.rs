@@ -22,6 +22,8 @@ pub struct Slab {
     privileged: [u64; 4],
     privileged_seen: bool,
     retiring: bool,
+    // Tracks backing already discarded by trim during this quarantine stay.
+    quarantine_purged: bool,
     next: usize,
     prev: usize,
     count: usize,
@@ -890,6 +892,12 @@ impl Class {
         }
         self.lists(bin).free_tail = entry;
     }
+    fn note_pressure(&self) {
+        // A trailing fragment smaller than one slab cannot hold a slot or a guard.
+        let capacity_bytes = self.max_slabs * self.slab_size;
+        let consumed_bytes = self.created * self.slab_size;
+        crate::runtime::note_slab_pressure(consumed_bytes, capacity_bytes);
+    }
     /// # Safety
     /// Hold this initialized class's lock with metadata open. `bin` and
     /// `type_handle` must identify its matching permanent placement bin and
@@ -924,7 +932,7 @@ impl Class {
         }
         // Guard slabs consume class capacity too, including the final slab in
         // a small isolated region. Observe the high-water mark after insertion.
-        crate::runtime::note_slab_pressure(self.created * self.slab_size, self.region_size);
+        self.note_pressure();
         let canary_nonce = self.rng.u64();
         // SAFETY: The class mutex exclusively initializes a newly committed zero-valid Slab.
         // meta() checks its index; user access is established before publication and the
@@ -1182,7 +1190,7 @@ impl Class {
                 crate::runtime::allocated(self.slab_size);
                 // This slab may predate privileged mode. Its first privileged
                 // allocation must also observe capacity consumed before activation.
-                crate::runtime::note_slab_pressure(self.created * self.slab_size, self.region_size);
+                self.note_pressure();
             }
         }
         if m.count == self.slots {
@@ -1520,6 +1528,7 @@ impl Class {
             return;
         }
         m.quarantined[object.slot / 64] |= 1u64 << (object.slot % 64);
+        m.quarantine_purged = false;
         let mut target = object.base;
         let random_len = self.random_length;
         if random_len != 0 {
@@ -1860,15 +1869,13 @@ impl Class {
                 if address != 0 {
                     // SAFETY: trim owns this one-slot quarantine entry; the
                     // helper validates its bounds/state before purge/reset.
-                    unsafe { self.purge_quarantined(address) };
-                    trimmed = true;
+                    trimmed |= unsafe { self.purge_quarantined(address) };
                 }
             }
             for &address in &self.queue[..self.queue_length] {
                 if address != 0 {
                     // SAFETY: trim owns this one-slot FIFO entry under the same lock.
-                    unsafe { self.purge_quarantined(address) };
-                    trimmed = true;
+                    trimmed |= unsafe { self.purge_quarantined(address) };
                 }
             }
         }
@@ -1877,7 +1884,7 @@ impl Class {
     /// # Safety
     /// Hold this class lock with metadata open. `address` must be the base of
     /// a reclaimed, quarantined one-slot slab with accessible backing.
-    unsafe fn purge_quarantined(&self, address: usize) {
+    unsafe fn purge_quarantined(&self, address: usize) -> bool {
         if self.slots != 1 || address < self.start || address - self.start >= self.region_size {
             os::fatal("invalid quarantined purge address");
         }
@@ -1894,8 +1901,13 @@ impl Class {
         // SAFETY: this checked sole quarantined slot remains accessible; validate
         // its inactive (or previously purged zero) state before discarding it.
         unsafe { self.check_inactive(m, index, 0, address) };
+        if m.quarantine_purged {
+            return false;
+        }
         os::purge(address, self.slab_size);
         m.canaried = [0; 4];
+        m.quarantine_purged = true;
+        true
     }
 }
 pub const fn owner(s: &State, address: usize) -> Option<usize> {

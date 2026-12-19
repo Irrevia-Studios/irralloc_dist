@@ -37,7 +37,7 @@ opt -passes=no-op-module --thinlto-bc=false --module-summary=true \
     --thinlto-split-lto-unit=true zeroed.bc -o member.o
 ```
 
-The pinned LLVM 23.1.7 tools check the summary's split-unit flag (bit 3).
+The pinned LLVM 23.1.8 tools check the summary's split-unit flag (bit 3).
 An empty summary is accepted for modules with no global values. Actual
 pinned Rust inputs carry `ThinLTO=0`. Unexpected `ThinLTO=1` is rejected.
 A missing summary fails LLD's split-unit consistency check. Conversion

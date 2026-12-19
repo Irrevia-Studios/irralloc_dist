@@ -35,8 +35,8 @@ jobs:
           timeout: 120
       - name: Check the MSRV build
         run: |
-          rustup toolchain install 1.85.0 --profile minimal --target riscv64gc-unknown-none-elf
-          rustup override set --path checkct 1.85.0
+          rustup toolchain install 1.87.0 --profile minimal --target riscv64gc-unknown-none-elf
+          rustup override set --path checkct 1.87.0
           cargo checkct run --dir . --timeout 120
 
   build:
@@ -44,7 +44,7 @@ jobs:
     strategy:
       matrix:
         rust:
-          - 1.85.0 # MSRV
+          - 1.87.0 # MSRV
           - stable
         target:
           - thumbv7em-none-eabi
@@ -67,7 +67,7 @@ jobs:
         include:
           # 32-bit Linux
           - target: i686-unknown-linux-gnu
-            rust: 1.85.0 # MSRV
+            rust: 1.87.0 # MSRV
             deps: sudo apt update && sudo apt install gcc-multilib
           - target: i686-unknown-linux-gnu
             rust: stable
@@ -75,7 +75,7 @@ jobs:
 
           # 64-bit Linux
           - target: x86_64-unknown-linux-gnu
-            rust: 1.85.0 # MSRV
+            rust: 1.87.0 # MSRV
           - target: x86_64-unknown-linux-gnu
             rust: stable
     steps:
@@ -100,7 +100,7 @@ jobs:
         include:
           # 32-bit Linux
           - target: i686-unknown-linux-gnu
-            rust: 1.85.0 # MSRV
+            rust: 1.87.0 # MSRV
             deps: sudo apt update && sudo apt install gcc-multilib
           - target: i686-unknown-linux-gnu
             rust: stable
@@ -108,7 +108,7 @@ jobs:
 
           # 64-bit Linux
           - target: x86_64-unknown-linux-gnu
-            rust: 1.85.0 # MSRV
+            rust: 1.87.0 # MSRV
           - target: x86_64-unknown-linux-gnu
             rust: stable
     steps:
@@ -123,6 +123,24 @@ jobs:
       - run: cargo test --target ${{ matrix.target }} --release --features zeroize
       - run: cargo test --target ${{ matrix.target }} --release --all-features
 
+  # Tests for the NEON backend
+  neon:
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      matrix:
+        rust:
+          - 1.87.0 # MSRV
+          - stable
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+      - run: cargo check --all-features
+      - run: cargo test --release
+      - run: cargo test --release --features zeroize
+      - run: cargo test --release --all-features
+
   # Tests for the portable software backend
   soft:
     env:
@@ -133,7 +151,7 @@ jobs:
         include:
           # 32-bit Linux
           - target: i686-unknown-linux-gnu
-            rust: 1.85.0 # MSRV
+            rust: 1.87.0 # MSRV
             deps: sudo apt update && sudo apt install gcc-multilib
           - target: i686-unknown-linux-gnu
             rust: stable
@@ -141,7 +159,7 @@ jobs:
 
           # 64-bit Linux
           - target: x86_64-unknown-linux-gnu
-            rust: 1.85.0 # MSRV
+            rust: 1.87.0 # MSRV
           - target: x86_64-unknown-linux-gnu
             rust: stable
     steps:
@@ -160,14 +178,11 @@ jobs:
   cross:
     strategy:
       matrix:
-        include:
-          - target: aarch64-unknown-linux-gnu
-          - target: powerpc-unknown-linux-gnu
-
+        target:
+          - powerpc-unknown-linux-gnu # PPC32 (big endian)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: ${{ matrix.deps }}
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: stable

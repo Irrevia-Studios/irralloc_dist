@@ -17,7 +17,9 @@ pub const QUARANTINE_MAX_RANDOM: usize = SLAB_QUARANTINE_RANDOM_LENGTH << (MAX_S
     clippy::absurd_extreme_comparisons,
     reason = "The minimum is intentionally zero when this protection is disabled."
 )]
-pub const QUARANTINE_MAX_QUEUE: usize = {
+pub const QUARANTINE_MAX_QUEUE: usize = if SLAB_QUARANTINE_QUEUE_LENGTH == 0 {
+    0
+} else {
     let scaled = SLAB_QUARANTINE_QUEUE_LENGTH << (MAX_SHIFT - 4);
     if scaled < SLAB_QUARANTINE_MIN_LENGTH {
         SLAB_QUARANTINE_MIN_LENGTH

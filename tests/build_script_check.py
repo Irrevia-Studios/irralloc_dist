@@ -22,7 +22,7 @@ import hardening
 import toolchain
 from process_policy import build_timeout, decoded_output
 from rust_lint_policy import RUST_LINT_FLAGS, with_owned_rust_lints
-from validation import require
+from validation import allocator_source_hashes, matching_build_source, require
 import record_miri
 from elf_layout import allocated_sections, read_layout
 from profile_counts import counter_site
@@ -139,10 +139,70 @@ class BuildScripts(unittest.TestCase):
     def completed_build(self):
         build = self.directory / 'build'
         build.mkdir()
-        (build / 'build-complete.json').write_text('{"complete":true,"lto":"deferred-full"}')
-        (build / 'configuration.json').write_text('{}')
-        (build / 'libirralloc.so').write_bytes(b'controlled validation fixture')
+        configuration = b'{}'
+        library = b'controlled validation fixture'
+        (build / 'configuration.json').write_bytes(configuration)
+        (build / 'libirralloc.so').write_bytes(library)
+        (build / 'build-complete.json').write_text(json.dumps(dict(
+            complete=True, lto='deferred-full',
+            binary_sha256=hashlib.sha256(library).hexdigest(),
+            configuration_sha256=hashlib.sha256(configuration).hexdigest())))
         return build
+
+    def test_completed_build_rejects_replaced_outputs(self):
+        build = self.completed_build()
+        for filename, diagnostic in [
+            ('libirralloc.so', 'library digest'),
+            ('configuration.json', 'configuration digest'),
+        ]:
+            path = build / filename
+            original = path.read_bytes()
+            path.write_bytes(original + b' ')
+            for optimized in (False, True):
+                result = self.invoke('verify.py', '--build-dir', build, optimized=optimized)
+                self.assertIn(diagnostic, result.stderr)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((build / 'fixtures').exists())
+            path.write_bytes(original)
+
+    def test_package_install_rejects_mismatched_header_before_staging(self):
+        build = self.completed_build()
+        configuration = b'{"CONFIG_NATIVE":"false"}'
+        (build / 'configuration.json').write_bytes(configuration)
+        (build / 'toolchain.json').write_text('{"cxx_standard_library":"libstdc++"}')
+        marker = build / 'build-complete.json'
+        values = json.loads(marker.read_text())
+        values.update(configuration_sha256=hashlib.sha256(configuration).hexdigest(),
+                      header_sha256=hashlib.sha256(b'unrelated header').hexdigest())
+        marker.write_text(json.dumps(values))
+        stage = self.directory / 'stage'
+        result = self.invoke('packaging/install.py', '--build-dir', build, '--pkgdir', stage,
+                             '--system-licenses', 'debian', optimized=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Public header differs', result.stderr)
+        self.assertFalse(stage.exists())
+
+    def test_build_source_requires_the_recorded_vendor_tree(self):
+        source_root = self.directory / 'source'
+        dependency = source_root / 'vendor/example/src/lib.rs'
+        dependency.parent.mkdir(parents=True)
+        original = b'pub const VERSION: u32 = 1;\n'
+        dependency.write_bytes(original)
+        build = self.completed_build()
+        source = {'sha256': allocator_source_hashes(source_root)}
+        self.assertIn('vendor/example/src/lib.rs', source['sha256'])
+        recorded = json.dumps(source).encode()
+        record = build / 'build-source.json'
+        record.write_bytes(recorded)
+        marker = {'source_sha256': hashlib.sha256(recorded).hexdigest()}
+        self.assertEqual(matching_build_source(build, source_root, marker), source)
+        dependency.write_bytes(original.replace(b'1', b'2'))
+        with self.assertRaisesRegex(SystemExit, 'build inputs differ'):
+            matching_build_source(build, source_root, marker)
+        dependency.write_bytes(original)
+        record.write_bytes(recorded + b' ')
+        with self.assertRaisesRegex(SystemExit, 'source record digest'):
+            matching_build_source(build, source_root, marker)
 
     def test_standalone_drivers_reject_missing_build_with_optimization(self):
         missing = self.directory / 'absent-build'
@@ -151,7 +211,7 @@ class BuildScripts(unittest.TestCase):
             for optimized in (False, True):
                 result = self.invoke(script, '--build-dir', missing, optimized=optimized)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn('Validation failed', result.stderr)
+                self.assertIn('Complete build.py', result.stderr)
                 self.assertNotIn('Traceback', result.stderr)
         self.assertFalse(missing.exists())
 
@@ -257,14 +317,14 @@ class BuildScripts(unittest.TestCase):
         if '--help-hidden' in ' '.join(command):
             return '  --polly  enable Polly'
         if name in ('clang', 'clang++'):
-            return 'clang version 23.1.7'
+            return 'clang version 23.1.8'
         if name == 'rustc':
             return 'rustc 1.100.1'
         if name == 'cargo':
             return 'cargo 1.100.1'
         if name in ('rustfmt', 'cargo-clippy', 'clippy-driver'):
             return name + ' packaged build'
-        return 'LLVM version 23.1.7'
+        return 'LLVM version 23.1.8'
 
     def test_exporter_separates_cet_notes_from_entry_instrumentation(self):
         import record_verification
@@ -289,7 +349,7 @@ class BuildScripts(unittest.TestCase):
     def test_inherited_ready_marker_cannot_skip_version_checks(self):
         with (patch.object(toolchain.shutil, 'which', side_effect=lambda name, **_kw: '/controlled-tools/' + name),
               patch.object(toolchain, 'output', return_value='clang version 99.0.0')):
-            with self.assertRaisesRegex(SystemExit, 'requires Clang 23.1.7'):
+            with self.assertRaisesRegex(SystemExit, 'requires Clang 23.1.8'):
                 toolchain.configure_tools({'PATH': '/controlled-tools', 'IRRALLOC_TOOLS_READY': '7'})
 
     def test_commit_free_rust_rejects_unmatched_packages(self):
@@ -326,7 +386,7 @@ class BuildScripts(unittest.TestCase):
             hardening.configure_rust({'IRRALLOC_LAYOUT_SEED': '18446744073709551615'}, False)
 
     def test_llvm_version_requires_a_complete_version_token(self):
-        for version in ('123.1.70', '23.1.70', '123.1.7', '23.1.7.1'):
+        for version in ('123.1.80', '23.1.80', '123.1.8', '23.1.8.1'):
             def output(command, env):
                 if Path(command[0]).name == 'ld.lld':
                     return 'LLD ' + version
@@ -334,7 +394,7 @@ class BuildScripts(unittest.TestCase):
             with (patch.object(toolchain.shutil, 'which',
                                side_effect=lambda name, **_kw: '/controlled-tools/' + name),
                   patch.object(toolchain, 'output', side_effect=output)):
-                with self.subTest(version=version), self.assertRaisesRegex(SystemExit, 'requires LLVM 23.1.7'):
+                with self.subTest(version=version), self.assertRaisesRegex(SystemExit, 'requires LLVM 23.1.8'):
                     toolchain.configure_tools({'PATH': '/controlled-tools'})
 
     def test_build_deadline_and_timeout_record(self):
@@ -364,10 +424,12 @@ class BuildScripts(unittest.TestCase):
             destination = self.directory / Path(filename).name
             namespace = dict(subprocess=subprocess, ROOT=ROOT, records=checks, checks=checks,
                              env={}, REPORT=destination, PROGRESS=destination, pathlib=__import__('pathlib'),
-                             configuration={}, capabilities={},
+                             configuration={}, capabilities={}, build_marker={'binary_sha256': 'test'},
                              time=__import__('time'), json=json, decoded_output=decoded_output,
                              command_tools=lambda command, _env: command,
                              save=lambda _path, _complete: None)
+            if filename == 'verify.py':
+                namespace['save_report'] = extracted_function(filename, 'save_report', namespace)
             run = extracted_function(filename, 'run', namespace)
             with patch.object(subprocess, 'run', side_effect=subprocess.TimeoutExpired(
                     ['controlled'], 1, output=b'partial\n', stderr=b'bad byte: \xff\n')):

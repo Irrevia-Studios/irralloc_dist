@@ -5,24 +5,23 @@ from elf_layout import read_layout
 from full_lto import convert_archive, inspect_link, prepare_link
 from toolchain import configure_tools, command_tools
 from process_policy import build_timeout, decoded_output
+from validation import allocator_source_hashes, require
 from hardening import (TARGET, NORMALIZE, LINK_FLAGS, polly_flags, configure_rust,
                        cxx_assertion_flags, native_bounds_safety_flags)
 ROOT=pathlib.Path(__file__).resolve().parent
 OUT=pathlib.Path(os.environ.get('BUILD_DIR',str(ROOT/'build'))).resolve()
 OUT.mkdir(parents=True,exist_ok=True)
 (OUT/'build-complete.json').unlink(missing_ok=True)
-source_files = sorted({*ROOT.glob('*.py'), ROOT/'build.rs', ROOT/'Cargo.toml', ROOT/'Cargo.lock',
-    *ROOT.glob('src/*.rs'), *ROOT.glob('native/*'), *ROOT.glob('include/*'),
-    *ROOT.glob('.cargo/*')})
+source_hashes = allocator_source_hashes(ROOT)
 def git_observation(*arguments):
     result = subprocess.run(['git', *arguments],cwd=ROOT,text=True,capture_output=True)
     return result.stdout.strip() if result.returncode == 0 else None
-(OUT/'build-source.json').write_text(json.dumps({
+build_source = (json.dumps({
     'revision': git_observation('rev-parse','HEAD'),
     'working_tree': git_observation('status','--porcelain'),
-    'sha256': {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
-               for p in source_files if p.is_file()},
-},indent=2)+'\n')
+    'sha256': source_hashes,
+},indent=2)+'\n').encode()
+(OUT/'build-source.json').write_bytes(build_source)
 env=os.environ.copy()
 env['CARGO_NET_OFFLINE']='true'
 env['IRRALLOC_RUST_INVOCATION_LOG']=str(OUT/'rust-invocations.jsonl')
@@ -144,9 +143,19 @@ if production:
 (OUT/'native-policy.json').write_text(json.dumps({'flags':flags,'link_flags':LINK_FLAGS,
     'polly_link_flags':polly_flags(env,link=True),'production_strip_all':production,
     'private_symbols':str(linked),'bounds_safety_flags':native_bounds},indent=2)+'\n')
-(OUT/'configuration.json').write_text(json.dumps({k:v for k,v in env.items() if k.startswith('CONFIG_')},indent=2)+'\n')
+configuration = (json.dumps({k:v for k,v in env.items() if k.startswith('CONFIG_')},indent=2)+'\n').encode()
+(OUT/'configuration.json').write_bytes(configuration)
 (OUT/'profiling.json').write_text(json.dumps({'directory': profile_dir,
     'kind': 'llvm-ir' if profile_dir else None, 'atomic_counters': bool(profile_dir),
     'value_profiling': False},indent=2)+'\n')
-(OUT/'build-complete.json').write_text(json.dumps({'complete':True,'rust_flags':rust_flags,'lto':'deferred-full'})+'\n')
+require(allocator_source_hashes(ROOT) == source_hashes,
+        'Allocator build inputs changed during compilation. Rebuild before verification.')
+complete = dict(complete=True, rust_flags=rust_flags, lto='deferred-full',
+                binary_sha256=hashlib.sha256((OUT/'libirralloc.so').read_bytes()).hexdigest(),
+                configuration_sha256=hashlib.sha256(configuration).hexdigest(),
+                source_sha256=hashlib.sha256(build_source).hexdigest(),
+                header_sha256=source_hashes['include/irralloc.h'])
+completion = OUT/'build-complete.json.tmp'
+completion.write_text(json.dumps(complete, indent=2)+'\n')
+completion.replace(OUT/'build-complete.json')
 print(OUT/'libirralloc.so')

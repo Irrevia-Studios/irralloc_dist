@@ -8,12 +8,12 @@ kernel protections and C/C++ interfaces.
 
 ## Run the pinned interpreter
 
-The runner and exporter share nightly-2026-12-12 for x86-64 Linux, Rust
-1.102.0-nightly at `cb1dc3302d6e598161c726988f4a6257fe5f2a74`. Keep the
+The runner and exporter share nightly-2026-12-19 for x86-64 Linux, Rust
+1.103.0-nightly at `f80689d74e29de2854c17080202a458e0a690646`. Keep the
 interpreter and release tools separate.
 
 ```sh
-rustup toolchain install nightly-2026-12-12 --profile minimal \
+rustup toolchain install nightly-2026-12-19 --profile minimal \
   --component miri,rust-src,rustfmt,clippy --no-self-update
 python3 tests/miri_check.py --seeds 64
 ```

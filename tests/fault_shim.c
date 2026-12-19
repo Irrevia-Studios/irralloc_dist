@@ -14,15 +14,42 @@ static atomic_int mapping_step;
 static atomic_int mapping_bad;
 static void *partial_protection = NULL;
 static _Thread_local int fail_fallback;
-void fixture_arm(int next) { atomic_store(&mode, next); }
+enum { METADATA_COMMIT_FAILURE = 17 };
+static _Thread_local void *failed_metadata;
+static _Thread_local size_t failed_metadata_length;
+static _Thread_local int metadata_rolled_back;
+void fixture_arm(int next) {
+  if (next == METADATA_COMMIT_FAILURE) {
+    failed_metadata = NULL;
+    failed_metadata_length = 0;
+    metadata_rolled_back = 0;
+  }
+  atomic_store(&mode, next);
+}
 void fixture_watch(void *source) { watched_source = source; }
 int fixture_fixed_calls(void) { return atomic_load(&fixed_calls); }
 void *fixture_hole(void) { return reused_hole; }
 int fixture_mapping_step(void) { return atomic_load(&mapping_step); }
 int fixture_mapping_bad(void) { return atomic_load(&mapping_bad); }
 void *fixture_partial_protection(void) { return partial_protection; }
+int fixture_metadata_rolled_back(void) { return metadata_rolled_back; }
 static int consume(int expected) {
   return atomic_compare_exchange_strong(&mode, &expected, 0);
+}
+static int fail_metadata_commit(void *p, size_t n, int prot) {
+  if (prot != (PROT_READ | PROT_WRITE) || n < 8192 ||
+      atomic_load(&mode) != METADATA_COMMIT_FAILURE)
+    return 0;
+  if (failed_metadata == NULL) {
+    failed_metadata = p;
+    failed_metadata_length = n;
+  } else if (p != failed_metadata || n != failed_metadata_length) {
+    _exit(94);
+  }
+  /* Model a commit failure, including any ordinary-protection retry. Keep
+   * the backing intact and observe whether the same extent is revoked. */
+  errno = ENOMEM;
+  return 1;
 }
 void *mmap(void *p, size_t n, int prot, int flags, int fd, off_t off) {
   if (fail_fallback) {
@@ -56,6 +83,8 @@ void *mmap(void *p, size_t n, int prot, int flags, int fd, off_t off) {
                          off);
 }
 int mprotect(void *p, size_t n, int prot) {
+  if (fail_metadata_commit(p, n, prot))
+    return -1;
   if (prot == (PROT_READ | PROT_WRITE) && n >= 8192 &&
       (atomic_load(&mode) == 14 || atomic_load(&mode) == 15)) {
     int rollback_failure = consume(15);
@@ -82,7 +111,16 @@ int mprotect(void *p, size_t n, int prot) {
     errno = ENOMEM;
     return -1;
   }
-  return (int)syscall(SYS_mprotect, p, n, (long)prot);
+  int result = (int)syscall(SYS_mprotect, p, n, (long)prot);
+  if (result == 0 && prot == PROT_NONE && p == failed_metadata &&
+      n == failed_metadata_length && consume(METADATA_COMMIT_FAILURE))
+    metadata_rolled_back = 1;
+  return result;
+}
+int pkey_mprotect(void *p, size_t n, int prot, int key) {
+  if (fail_metadata_commit(p, n, prot))
+    return -1;
+  return (int)syscall(SYS_pkey_mprotect, p, n, (long)prot, (long)key);
 }
 int munmap(void *p, size_t n) {
   if (consume(6)) {

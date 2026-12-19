@@ -11,7 +11,7 @@ link described here. [Full-LTO pipeline](FULL_LTO.md)
 | Component | Required selection |
 | --- | --- |
 | Target | x86-64 Linux ELF LP64, 4096-byte pages |
-| Compilers | Clang/Clang++ and LLVM/LLD 23.1.7, and Rust/Cargo 1.100.1 |
+| Compilers | Clang/Clang++ and LLVM/LLD 23.1.8, and Rust/Cargo 1.100.1 |
 | Matching components | Clippy, Rustfmt, rust-src with core, stdarch, portable SIMD and compiler-builtins |
 | Tools | Python 3.11+, clang-format, llvm-objdump, llvm-readelf, llvm-nm, llvm-ar, llvm-strip, opt, llvm-link, llvm-dis, llvm-as, llvm-modextract, llvm-bcanalyzer and llvm-cat |
 | Consumers and independent checks | GCC 12+ for external fixtures, libsodium for the SipHash oracle, C++ headers and runtimes appropriate to the profile |
@@ -118,8 +118,12 @@ recorded build. [Linux compatibility path](GVISOR.md) ·
 ## Check build completion
 
 Inspect the requested `BUILD_DIR`. `build-complete.json` follows successful
-linking and inspections. The build records confirmed source inputs,
-configuration, flags, compiler invocations, converted bitcode and final IR.
+linking and inspections and records digests for the public library, build
+configuration, header and source record. Verification checks the library
+and configuration against this marker. Packaging also checks the header
+before staging it. The native matrix and evidence export compare the source
+record with the current build files and vendored dependencies. The build
+also records flags, compiler invocations, converted bitcode and final IR.
 Production verification compares allocated ELF sections in the test
 companion with the stripped library. Rebuilds for verification restore the
 recorded configuration.

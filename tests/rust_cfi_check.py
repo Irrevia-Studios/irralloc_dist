@@ -16,6 +16,7 @@ from full_lto import convert_archive, inspect_link, prepare_link
 from hardening import configuration_environment
 from toolchain import command_tools
 from process_policy import limit_core_dumps
+from validation import completed_build, matching_build_source
 
 PREFIX = 'irralloc_cfi_fixture_'
 TERMINAL = 'Rust CFI indirect dispatch completed'
@@ -90,29 +91,24 @@ def main():
     parser.add_argument('--output')
     args = parser.parse_args()
     build = Path(args.build_dir).resolve()
+    configuration, _, marker = completed_build(build)
     out = Path(args.output).resolve() if args.output else build / 'rust-cfi-dispatch'
     out.mkdir(parents=True, exist_ok=True)
     report = out / 'rust-cfi-results.json'
     report.unlink(missing_ok=True)
     limit_core_dumps()
-    configuration = json.loads((build / 'configuration.json').read_text())
     env = {k: v for k, v in os.environ.items()
            if k not in ('LD_PRELOAD', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS')}
     env['IRRALLOC_CXX_STDLIB'] = json.loads((build / 'toolchain.json').read_text())['cxx_standard_library']
     env = configuration_environment(env, configuration)
     env.update(CARGO_NET_OFFLINE='true', RUSTC_BOOTSTRAP='1')
-    complete = json.loads((build / 'build-complete.json').read_text())
-    if not complete.get('complete') or complete.get('lto') != 'deferred-full':
-        raise SystemExit('A completed full-LTO allocator build is required')
-    source = json.loads((build / 'build-source.json').read_text())
-    if not all(sha(ROOT / p) == digest for p, digest in source['sha256'].items()):
-        raise SystemExit('Allocator build inputs differ from current source')
+    source = matching_build_source(build, ROOT, marker)
     archive_record = json.loads((build / 'full-lto/conversion.json').read_text())
     if not archive_record.get('complete') or sha(archive_record['output']) != archive_record['output_sha256']:
         raise SystemExit('Allocator conversion is incomplete or changed')
     flags = json.loads((build / 'hardening.json').read_text())['rust_flags']
     original = build / 'libirralloc.so'
-    original_sha = sha(original)
+    original_sha = marker['binary_sha256']
     original_lto = json.loads((build / 'full-lto.json').read_text())
     private = build / 'libirralloc.test.so'
     linked = private if private.is_file() else original

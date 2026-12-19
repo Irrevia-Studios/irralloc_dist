@@ -46,6 +46,29 @@ static void resize_large_tail(void) {
   irralloc_free(q);
 }
 
+static void move_large_with_retained_tail(void) {
+  const size_t original = 262161, smaller = 262145, larger = 524288;
+  unsigned char *p = irralloc_malloc(original);
+  assert(p);
+  memset(p, 0x37, original);
+  unsigned char *tail = p + smaller;
+  irralloc_refcount_inc(tail);
+  unsigned char *q = irralloc_realloc(p, smaller);
+  assert(q == p && irralloc_malloc_usable_size(q) == smaller);
+
+  unsigned char *replacement = irralloc_realloc(q, larger);
+  assert(replacement && replacement != p);
+  assert(irralloc_malloc_usable_size(replacement) == larger);
+  for (size_t i = 0; i < smaller; ++i)
+    assert(replacement[i] == 0x37);
+  for (size_t i = smaller; i < original; ++i) {
+    assert(replacement[i] == 0);
+    assert(tail[i - smaller] == 0x37);
+  }
+  irralloc_refcount_dec(tail);
+  irralloc_free(replacement);
+}
+
 static void compiler_retained_tail(void) {
   assert(irralloc_set_compiler_managed(1) == 0);
   const size_t sizes[] = {40, 500, 262161};
@@ -94,17 +117,18 @@ static void claimed_padding(void) {
 }
 
 int main(int argc, char **argv) {
-  if (argc == 2) {
-    assert(strcmp(argv[1], "compiler") == 0);
+  if (argc == 2 && strcmp(argv[1], "compiler") == 0) {
     compiler_retained_tail();
     return 0;
   }
-  assert(argc == 1);
+  assert(argc == 1 || (argc == 2 && strcmp(argv[1], "in-place") == 0));
   claimed_padding();
   struct typed_alloc_descriptor_v1 d = {
       .abi_version = 1, .flags = TYPED_ALLOC_KNOWN, .identity = {0x38, 0xd1}};
   resize_tail(&d);
   resize_large_tail();
+  if (argc == 1)
+    move_large_with_retained_tail();
   d.identity[31]++;
   assert(__typed_alloc_v1_isolate_type(&d) == 0);
   resize_tail(&d);

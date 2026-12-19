@@ -5,7 +5,7 @@ from elf_layout import allocated_sections, read_layout, fixture_defines
 from full_lto import convert_archive
 from toolchain import command_tools, libcxx_runtime
 from process_policy import decoded_output, limit_core_dumps
-from validation import completed_configuration, require
+from validation import completed_build, require
 from hardening import TARGET, NORMALIZE, host_rust_flags, configure_rust, cxx_assertion_flags, configuration_environment
 ROOT=pathlib.Path(__file__).resolve().parent
 parser=argparse.ArgumentParser()
@@ -13,7 +13,7 @@ parser.add_argument('--build-dir',default=str(ROOT/'build'))
 args=parser.parse_args()
 OUT=pathlib.Path(args.build_dir).resolve()
 LIB=OUT/'libirralloc.so'
-configuration=completed_configuration(OUT)
+configuration,_,build_marker=completed_build(OUT)
 FIX=OUT/'fixtures';FIX.mkdir(exist_ok=True)
 REPORT=OUT/'verification-results.json'
 env=os.environ.copy()
@@ -75,10 +75,13 @@ def run(cmd,expected=0,diagnostic=None,extra_env=None,timeout=60,label=None):
         code=None;stdout=decoded_output(e.stdout);stderr=decoded_output(e.stderr);ok=False
     records.append(dict(label=label or pathlib.Path(command[0]).name,command=command,expected=expected,
                         returncode=code,passed=ok,stdout=stdout,stderr=stderr,seconds=time.monotonic()-start))
-    REPORT.write_text(json.dumps(dict(configuration=configuration,capabilities=capabilities,checks=records),indent=2)+'\n')
+    save_report()
     print(('PASS ' if ok else 'FAIL ')+(label or ' '.join(command[-2:])),flush=True)
     if not ok:raise SystemExit(f'Failure: {command}: expected {expected}, got {code}\n{stderr}')
     return stdout
+def save_report():
+    REPORT.write_text(json.dumps(dict(configuration=configuration,capabilities=capabilities,
+                                      binary_sha256=build_marker['binary_sha256'],checks=records),indent=2)+'\n')
 lto_record=json.loads((OUT/'full-lto.json').read_text())
 conversion=json.loads((OUT/'full-lto/conversion.json').read_text())
 import hashlib
@@ -281,7 +284,7 @@ run([fork_policy,'capabilities',policy_symbols[0]],label='child cannot acquire p
 libc_abi=compile_fixture(cc,'libc_abi')
 run([libc_abi],label='installed libc signatures, LP64 layouts and OS selectors')
 libc_usage=compile_fixture(cc,'libc_usage')
-for mode in ('entropy','diagnostic','deferred','deferred-alias','async','async-alias','streams'):
+for mode in ('entropy','diagnostic','deferred','deferred-alias','async','async-alias','streams','shared-stream'):
     if mode=='diagnostic' and boolean('WARNINGS_ARE_ERRORS',False):continue
     run([libc_usage,mode],label='libc cancellation and FILE usage '+mode)
 for name in ['abi_cpp','dso_lifetime','large_growth','large_concurrent','stats','statistics_stack','valid_sequences']:
@@ -334,6 +337,9 @@ run([policy,'protect-failure'],expected=-signal.SIGABRT,
     diagnostic='failed to establish required memory protection',
     extra_env={'LD_PRELOAD':str(shim)},label='strict preference protection fails closed')
 faults=compile_fixture(cc,'faults')
+if int(configuration.get('CONFIG_TYPE_METADATA_REGION_SIZE',34359738368))>=65536:
+    run([faults,'metadata-commit'],extra_env={'LD_PRELOAD':str(shim)},
+        label='failed metadata commit restores protection and permits retry')
 for mode in ['map','map-large','map-eagain','map-large-eagain','commit','commit-partial','fixed-failure','fixed-privileged','fixed-eagain','hole','growth-partial']:run([faults,mode],extra_env={'LD_PRELOAD':str(shim)},label='mapping '+mode+' preservation')
 run([faults,'growth-partial-fatal'],expected=-signal.SIGABRT,diagnostic='failed to establish required memory protection',
     extra_env={'LD_PRELOAD':str(shim)},label='failed growth protection rollback fails closed')
@@ -703,5 +709,5 @@ else:
 records.append(dict(label='nonexecutable stack, RELRO, packed relocations and profile-specific symbol stripping verified',passed=True))
 records.append(dict(label='Rust stack guards and absent debug information verified',passed=True))
 records.append(dict(label='ABI visibility and trap-runtime dependency assertions',passed=True))
-REPORT.write_text(json.dumps(dict(configuration=configuration,capabilities=capabilities,checks=records),indent=2)+'\n')
+save_report()
 print(f'{sum(record["passed"] for record in records)} checks passed; {REPORT}')

@@ -7,6 +7,25 @@
 #[path = "../../src/runtime.rs"]
 mod runtime;
 
+#[allow(
+    dead_code,
+    reason = "The modeled status calls acquire the lock directly."
+)]
+#[path = "../../src/lock.rs"]
+mod lock;
+
+mod futex {
+    use core::sync::atomic::AtomicU32;
+
+    pub fn wait(_: &AtomicU32, _: u32) {
+        unreachable!("sequential status model cannot wait for the mutex");
+    }
+
+    pub fn wake(_: &AtomicU32, _: u32) {
+        unreachable!("sequential status model has no mutex waiters");
+    }
+}
+
 mod os {
     use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -191,19 +210,22 @@ fn absolute_pressure_needs_both_retired_bytes_and_the_retirement_ratio() {
 #[kani::unwind(3)]
 fn sustained_waste_flag_uses_the_age_and_observation_windows() {
     use core::sync::atomic::Ordering;
+    let activated_at: u64 = kani::any();
     let age: u64 = kani::any();
     let advance: u64 = kani::any();
     kani::assume(age <= 600 && advance <= 120);
+    kani::assume(activated_at <= u64::MAX - age - advance);
 
-    os::TIME.store(1, Ordering::Relaxed);
+    os::TIME.store(activated_at, Ordering::Relaxed);
     assert_eq!(runtime::activate_privileged(false), Ok(()));
     runtime::allocated(1 << 30);
     runtime::retired(1 << 30);
     runtime::note_slab_pressure(3 << 30, 4 << 30);
 
-    os::TIME.store(1 + age, Ordering::Relaxed);
+    os::TIME.store(activated_at + age, Ordering::Relaxed);
+    assert_eq!(runtime::activate_privileged(true), Err(os::EALREADY));
     assert_eq!(runtime::status().restart_recommended, 0);
-    os::TIME.store(1 + age + advance, Ordering::Relaxed);
+    os::TIME.store(activated_at + age + advance, Ordering::Relaxed);
     assert_eq!(
         runtime::status().restart_recommended,
         u64::from(age >= 300 && advance >= 60)

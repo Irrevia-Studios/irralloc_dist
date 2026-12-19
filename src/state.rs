@@ -284,6 +284,9 @@ unsafe extern "C" fn before_fork() {
     // acquires all gates in allocation lock order; raw registry access occurs only after
     // its gate is held and no value guard crosses callbacks.
     unsafe { INIT.hold() };
+    // SAFETY: Paired fork callbacks release or reset this status gate. Take it
+    // before the allocator locks and keep the observation stable across fork.
+    unsafe { crate::lock::hold(&crate::runtime::RESTART_OBSERVATION) };
     crate::references::before_fork();
     // SAFETY: INIT and resize admission have stopped initialization/movers. Registered prepare
     // acquires all gates in allocation lock order; raw registry access occurs only after
@@ -315,6 +318,8 @@ unsafe extern "C" fn after_fork() {
     // admission.
     unsafe { crate::free_policy::after_fork() };
     crate::references::after_fork();
+    // SAFETY: The matching prepare holds this gate without a live value guard.
+    unsafe { crate::runtime::RESTART_OBSERVATION.release_fork() };
     // SAFETY: The matching prepare callback owns every gate and left no value references alive.
     // Parent releases gates while metadata access is open, then reopens
     // admission.
@@ -351,6 +356,7 @@ unsafe extern "C" fn child_fork() {
         }
         crate::free_policy::child_fork();
         crate::references::child_fork();
+        crate::runtime::RESTART_OBSERVATION.reset();
         INIT.reset();
     }
     os::access(false);

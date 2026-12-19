@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 #[path = "runtime_selection.rs"]
 mod selection;
-use crate::os;
+use crate::{lock::Mutex, os};
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use selection::{GC_SHIFT, PRIV_SHIFT, ZERO_SHIFT};
 
@@ -13,17 +13,39 @@ static GUARD_ATTEMPTS: AtomicU64 = AtomicU64::new(0);
 static GUARD_FALLBACKS: AtomicU64 = AtomicU64::new(0);
 static ALLOCATED: AtomicU64 = AtomicU64::new(0);
 static RETIRED: AtomicU64 = AtomicU64::new(0);
-static START: AtomicU64 = AtomicU64::new(0);
-static WASTE_SINCE: AtomicU64 = AtomicU64::new(0);
-static RESTART: AtomicBool = AtomicBool::new(false);
 static PRESSURE: AtomicBool = AtomicBool::new(false);
 static MIN_WASTE: AtomicU64 = AtomicU64::new(1 << 30);
+pub static RESTART_OBSERVATION: Mutex<RestartObservation> = Mutex::new(RestartObservation {
+    activated_at: 0,
+    excessive_since: None,
+    recommended: false,
+});
 const PRIV_TRUSTED_OPT_OUT: u32 = 1 << 6;
 pub const GUARD_OPT_OUT: u32 = 1;
 pub const TRUSTED_OPT_OUT: u32 = 2;
 pub const PRIVILEGED_FLAGS: u32 = GUARD_OPT_OUT | TRUSTED_OPT_OUT;
 const MIN_MODE_AGE: u64 = 300;
 const WASTE_OBSERVATION_WINDOW: u64 = 60;
+
+pub struct RestartObservation {
+    activated_at: u64,
+    excessive_since: Option<u64>,
+    recommended: bool,
+}
+
+impl RestartObservation {
+    fn observe(&mut self, now: u64, excessive: bool) -> bool {
+        if !self.recommended {
+            if excessive {
+                let since = *self.excessive_since.get_or_insert(now);
+                self.recommended = now.saturating_sub(since) >= WASTE_OBSERVATION_WINDOW;
+            } else {
+                self.excessive_since = None;
+            }
+        }
+        self.recommended
+    }
+}
 
 pub fn configure_gc(enabled: bool) -> Result<(), i32> {
     selection::choose(&OPTIONS, GC_SHIFT, enabled)
@@ -38,14 +60,6 @@ pub fn activate_privileged_with_flags(flags: u32) -> Result<(), i32> {
     if flags & !PRIVILEGED_FLAGS != 0 {
         return Err(os::EINVAL);
     }
-    // Publish the observation origin before the mode bit, including for a fork
-    // concurrent with activation. Losing activation callers cannot reset it.
-    let _previous = START.compare_exchange(
-        0,
-        os::monotonic_seconds().max(1),
-        Ordering::AcqRel,
-        Ordering::Acquire,
-    );
     let selection = if flags & GUARD_OPT_OUT == 0 { 2 } else { 1 };
     let selected = (selection << PRIV_SHIFT)
         | if flags & TRUSTED_OPT_OUT != 0 {
@@ -53,7 +67,13 @@ pub fn activate_privileged_with_flags(flags: u32) -> Result<(), i32> {
         } else {
             0
         };
-    selection::publish_privileged(&OPTIONS, selected)
+    // Enabled polls and fork preparation take this same lock. Only the
+    // successful activation sets the origin, including monotonic second zero.
+    let mut observation = RESTART_OBSERVATION.lock();
+    let activated_at = os::monotonic_seconds();
+    selection::publish_privileged(&OPTIONS, selected)?;
+    observation.activated_at = activated_at;
+    Ok(())
 }
 pub fn trusted_checks_forced() -> bool {
     OPTIONS.load(Ordering::Acquire) & PRIV_TRUSTED_OPT_OUT != 0
@@ -139,38 +159,31 @@ const _: () = assert!(
     "invalid privileged status ABI"
 );
 pub fn status() -> PrivilegedStatus {
+    let guard_mode = (OPTIONS.load(Ordering::Acquire) >> PRIV_SHIFT) & 3;
+    // Activation follows atfork registration. Serialize enabled polls from
+    // the counter snapshot through the observation update.
+    let observation = (guard_mode != 0).then(|| RESTART_OBSERVATION.lock());
     // Observe retirement before allocation totals to avoid manufacturing waste
     // from an older allocation snapshot after acquiring retirement publication.
     let retired = RETIRED.load(Ordering::Acquire);
     let allocated = ALLOCATED.load(Ordering::Acquire);
-    let enabled = privileged();
-    let now = if enabled { os::monotonic_seconds() } else { 0 };
-    // Start observing sustained waste only after the mode has aged five minutes.
-    // Early polling must not consume any of the additional observation minute.
-    // Material waste is bounded by the smallest pressured class's capacity.
-    let excessive = enabled
-        && now.saturating_sub(START.load(Ordering::Acquire)) >= MIN_MODE_AGE
-        && PRESSURE.load(Ordering::Acquire)
-        && retired >= MIN_WASTE.load(Ordering::Acquire)
-        && retired >= allocated.saturating_sub(allocated / 4);
-    if excessive {
-        let since = WASTE_SINCE.load(Ordering::Acquire);
-        if since == 0 {
-            let _previous =
-                WASTE_SINCE.compare_exchange(0, now, Ordering::AcqRel, Ordering::Acquire);
-        } else if now.saturating_sub(since) >= WASTE_OBSERVATION_WINDOW {
-            RESTART.store(true, Ordering::Release);
-        }
-    } else {
-        WASTE_SINCE.store(0, Ordering::Release);
-    }
+    let restart_recommended = observation.is_some_and(|mut observation| {
+        let now = os::monotonic_seconds();
+        // Start the observation minute only after the mode has aged five
+        // minutes. Material waste is bounded by the smallest pressured class.
+        let excessive = now.saturating_sub(observation.activated_at) >= MIN_MODE_AGE
+            && PRESSURE.load(Ordering::Acquire)
+            && retired >= MIN_WASTE.load(Ordering::Acquire)
+            && retired >= allocated.saturating_sub(allocated / 4);
+        observation.observe(now, excessive)
+    });
     PrivilegedStatus {
-        enabled: u64::from(enabled),
-        guard_opt_out: u64::from(enabled && !force_guard()),
+        enabled: u64::from(guard_mode != 0),
+        guard_opt_out: u64::from(guard_mode == 1),
         guard_attempts: GUARD_ATTEMPTS.load(Ordering::Relaxed),
         guard_fallbacks: GUARD_FALLBACKS.load(Ordering::Relaxed),
         allocated_bytes: allocated,
         retired_bytes: retired,
-        restart_recommended: u64::from(RESTART.load(Ordering::Acquire)),
+        restart_recommended: u64::from(restart_recommended),
     }
 }

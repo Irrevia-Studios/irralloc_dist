@@ -81,8 +81,9 @@ the allocation. Any further free must release a distinct owned reference.
 A failed resize keeps the old owner, count and payload. A same-class or
 in-mapping resize retains the model and count. A moving resize keeps any other
 references on the source and starts the replacement at the initial policy
-for new allocations, using the same recorded type/entry. It copies the bounded live extent before releasing the old
-owner. During the move conflicting owner operations abort. References and
+for new allocations, using the same recorded type/entry. It copies the
+smaller of the old and new requested sizes before releasing the old owner.
+During the move conflicting owner operations abort. References and
 read-only queries follow their usual contracts. Fork waits for admitted moves.
 
 With count-held shrinking, the former usable tail stays referenceable.

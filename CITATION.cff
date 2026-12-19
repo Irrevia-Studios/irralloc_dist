@@ -1,0 +1,45 @@
+cff-version: "1.2.0"
+message: >-
+  Please cite irralloc using the preferred citation. irralloc was forked from
+  GlassROM's hardened_malloc, which was forked from the original hardened_malloc
+  project maintained by GrapheneOS.
+type: software
+title: irralloc
+authors:
+  - name: Irrevia Studios
+  - given-names: Aryan
+    family-names: Duggal
+  - name: irralloc contributors
+license: MIT
+repository-code: "https://github.com/Irrevia-Studios/irralloc_dist"
+url: "https://github.com/Irrevia-Studios/irralloc_dist"
+version: "1.0.3"
+
+preferred-citation:
+  type: software
+  title: irralloc
+  authors:
+    - name: Irrevia Studios
+    - given-names: Aryan
+      family-names: Duggal
+    - name: irralloc contributors
+  license: MIT
+  year: "n.d."
+  url: "https://github.com/Irrevia-Studios/irralloc_dist"
+  version: "1.0.3"
+  notes: >-
+    GlassROM/hardened_malloc is irralloc's direct predecessor.
+    GrapheneOS/hardened_malloc is the original project from which the GlassROM
+    fork descends. Both projects are listed in the references.
+
+references:
+  - type: software
+    title: hardened_malloc
+    authors:
+      - name: GlassROM
+    url: "https://github.com/GlassROM/hardened_malloc"
+  - type: software
+    title: hardened_malloc
+    authors:
+      - name: GrapheneOS
+    url: "https://github.com/GrapheneOS/hardened_malloc"

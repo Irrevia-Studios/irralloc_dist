@@ -14,6 +14,52 @@ struct output {
 static _Atomic int completed;
 static _Atomic int callback_completed, stream_closed;
 
+enum { REPORT_THREADS = 4, REPORTS_PER_THREAD = 32 };
+struct report_stream {
+  FILE *stream;
+  pthread_barrier_t start;
+};
+
+static void *write_reports(void *argument) {
+  struct report_stream *shared = argument;
+  int ready = pthread_barrier_wait(&shared->start);
+  assert(ready == 0 || ready == PTHREAD_BARRIER_SERIAL_THREAD);
+  for (unsigned i = 0; i < REPORTS_PER_THREAD; ++i) {
+    int (*info)(int, FILE *) = i % 2 == 0 ? malloc_info : irralloc_malloc_info;
+    assert(info(0, shared->stream) == 0);
+  }
+  return NULL;
+}
+
+static void shared_stream(void) {
+  char *text = NULL;
+  size_t bytes = 0;
+  struct report_stream shared = {.stream = open_memstream(&text, &bytes)};
+  assert(shared.stream);
+  assert(pthread_barrier_init(&shared.start, NULL, REPORT_THREADS) == 0);
+  pthread_t threads[REPORT_THREADS];
+  for (unsigned i = 0; i < REPORT_THREADS; ++i)
+    assert(pthread_create(&threads[i], NULL, write_reports, &shared) == 0);
+  for (unsigned i = 0; i < REPORT_THREADS; ++i)
+    assert(pthread_join(threads[i], NULL) == 0);
+  assert(pthread_barrier_destroy(&shared.start) == 0);
+  assert(fclose(shared.stream) == 0);
+
+  const char open[] = "<malloc version=\"irralloc-1\">\n";
+  const char close[] = "</malloc>\n";
+  const char *at = text;
+  for (unsigned i = 0; i < REPORT_THREADS * REPORTS_PER_THREAD; ++i) {
+    assert(strncmp(at, open, sizeof(open) - 1) == 0);
+    const char *body = at + sizeof(open) - 1;
+    const char *end = strstr(body, close);
+    const char *next = strstr(body, open);
+    assert(end && (!next || next > end));
+    at = end + sizeof(close) - 1;
+  }
+  assert(at == text + bytes);
+  free(text);
+}
+
 static ssize_t output_write(void *argument, const char *text, size_t count) {
   struct output *output = argument;
   assert(text && count);
@@ -107,7 +153,9 @@ static void *pending(void *argument) {
 
 int main(int argc, char **argv) {
   assert(argc == 2);
-  if (strcmp(argv[1], "streams") == 0) {
+  if (strcmp(argv[1], "shared-stream") == 0) {
+    shared_stream();
+  } else if (strcmp(argv[1], "streams") == 0) {
     struct output output = {0};
     FILE *stream = output_stream(&output);
     assert(irralloc_malloc_info(0, stream) == 0);
